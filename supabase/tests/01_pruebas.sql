@@ -883,4 +883,27 @@ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 31. cotización: precio libre + recargo de cuotas
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');  -- vendedor sin permiso de cambiar precios
+set role authenticated;
+do $$
+declare suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        pr uuid := (select id from public.catalogo_productos() where nombre = 'Producto FIFO');
+        plan uuid := (select id from planes_cuotas where cuotas = 6);
+        c jsonb;
+begin
+  assert not public.tengo_permiso('ventas.modificar_precio'), 'el vendedor no debía tener el permiso';
+  c := public.guardar_cotizacion(jsonb_build_object('sucursal_id', suc, 'tipo_pago', 'CUOTAS', 'plan_cuotas_id', plan,
+         'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 2, 'precio', 4.5))));
+  -- precio cambiado de 5 a 4.50 sin autorización; 6 cuotas (+8%) → 4.86 por unidad
+  assert (select precio_unitario = 4.5 and precio_final = 4.86 and subtotal = 9.72
+          from cotizacion_detalle where cotizacion_id = (c->>'id')::uuid), 'precio y recargo';
+  -- al editarla se puede volver a cambiar el precio
+  perform public.guardar_cotizacion(jsonb_build_object('id', c->>'id', 'sucursal_id', suc, 'tipo_pago', 'CONTADO',
+         'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 3, 'precio', 4))));
+  assert (select precio_final = 4 and subtotal = 12 from cotizacion_detalle where cotizacion_id = (c->>'id')::uuid), 'edición';
+  raise notice 'OK 31 cotización: precio libre sin autorización, recargo de 6 cuotas (+8%%) por producto, edición';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;
