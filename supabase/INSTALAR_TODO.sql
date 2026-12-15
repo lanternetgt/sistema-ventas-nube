@@ -7,7 +7,7 @@
 --   3. Debe terminar con "Success. No rows returned"
 --
 --  Ejecútalo UNA sola vez, en un proyecto vacío. (Es la unión de los
---  archivos de supabase/migrations/ 0001 a 0018, en orden.)
+--  archivos de supabase/migrations/ 0001 a 0019, en orden.)
 -- =====================================================================
 
 
@@ -3854,5 +3854,16 @@ end $$;
 
 revoke execute on function public.resumen_periodo(timestamptz, timestamptz, uuid, int, timestamptz, timestamptz) from public, anon;
 grant execute on function public.resumen_periodo(timestamptz, timestamptz, uuid, int, timestamptz, timestamptz) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- >>>>>>>>>>>>>>>>>>>> 0019_respaldo_escritura.sql
+-- =====================================================================
+--  0019 · "Descargar respaldo" fallaba con
+--  "cannot execute INSERT in a read-only transaction".
+--  exportar_negocio() estaba marcada como STABLE y Supabase ejecuta esas
+--  funciones en solo lectura, pero registra la descarga en la auditoría.
+-- =====================================================================
+alter function public.exportar_negocio() volatile;
 
 notify pgrst, 'reload schema';

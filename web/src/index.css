@@ -63,3 +63,54 @@
 @keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
 
 input[type='number']::-webkit-inner-spin-button { opacity: 0.4; }
+
+/* ===== Barra compacta ligada al desplazamiento =====
+   --p va de 0 (arriba del todo) a 1 (encabezado y menú ya fuera de la pantalla).
+   La barra entra a medida que el encabezado se va, y el encabezado se desvanece al mismo ritmo. */
+.barra-compacta {
+  transform: translate3d(0, calc((1 - var(--p, 0)) * -100%), 0);
+  opacity: clamp(0, calc(var(--p, 0) * 1.6), 1);
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 0.12s linear, opacity 0.12s linear; /* suaviza los saltos de la rueda del mouse */
+}
+.barra-compacta.visible { pointer-events: auto; box-shadow: 0 4px 12px -2px rgb(0 0 0 / calc(var(--p, 0) * 0.12)); }
+/* Cada elemento entra un poco después que el anterior (--o = su turno) */
+.barra-compacta .bc-item {
+  --q: clamp(0, calc((var(--p, 0) - var(--o, 0)) * 2.2), 1);
+  opacity: var(--q);
+  transform: translate3d(0, calc((1 - var(--q)) * -8px), 0) scale(calc(0.9 + var(--q) * 0.1));
+  transition: opacity 0.12s linear, transform 0.12s linear, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.barra-compacta.visible .bc-icono:hover { transform: translate3d(0, -2px, 0); }
+.barra-compacta.visible .bc-icono:active { transform: scale(0.94); }
+/* El encabezado y el menú normales se desvanecen mientras se van */
+.se-desvanece { opacity: calc(1 - var(--p, 0) * 0.75); transition: opacity 0.12s linear; }
+/* Menú desplegable del celular: se abre midiendo su alto real */
+.bc-desplegable {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
+}
+.bc-desplegable.abierto { grid-template-rows: 1fr; opacity: 1; }
+.bc-desplegable > div { overflow: hidden; min-height: 0; }
+.bc-desplegable .bc-op { opacity: 0; transform: translate3d(0, -6px, 0); transition: opacity 0.15s, transform 0.15s; }
+.bc-desplegable.abierto .bc-op { opacity: 1; transform: none; transition: opacity 0.3s ease-out var(--retraso, 0ms), transform 0.35s cubic-bezier(0.16, 1, 0.3, 1) var(--retraso, 0ms); }
+.bc-menu-icono { display: inline-block; transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+.bc-menu-icono.abierto { transform: rotate(90deg); }
+/* Flecha flotante "volver arriba" */
+.volver-arriba {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.85);
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, color 0.2s ease;
+}
+.volver-arriba.visible { opacity: 1; transform: none; pointer-events: auto; }
+.volver-arriba.visible:hover { transform: translate3d(0, -3px, 0); }
+.volver-arriba.visible:active { transform: scale(0.92); }
+@media (prefers-reduced-motion: reduce) {
+  .volver-arriba,
+  .barra-compacta, .barra-compacta .bc-item, .se-desvanece,
+  .bc-desplegable, .bc-desplegable .bc-op, .bc-desplegable.abierto .bc-op, .bc-menu-icono { transition: none !important; }
+}

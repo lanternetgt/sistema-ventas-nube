@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useSesion } from '../lib/sesion'
 import { useCatalogo } from '../lib/catalogo'
@@ -219,6 +219,149 @@ function BarraNavegacion() {
   )
 }
 
+// Barra compacta: al bajar en la página, el encabezado y el menú se fusionan en una sola
+// franja fija arriba, para tener los accesos siempre a la mano. Aparece solo cuando el
+// menú normal ya salió de la pantalla, así el diseño original no se mueve.
+function BarraCompacta({ visible }) {
+  const s = useSesion()
+  const navegar = useNavigate()
+  const { pathname } = useLocation()
+  const [abierto, setAbierto] = useState(false)
+  const opciones = opcionesMenu(s)
+  const actual = opcionDeRuta(opciones, pathname)
+  const nombre = s.negocio?.nombre_comercial || s.negocio?.nombre
+
+  useEffect(() => {
+    if (!visible) setAbierto(false)
+  }, [visible])
+
+  const ir = (a) => {
+    setAbierto(false)
+    intentarSalir(() => navegar(a))
+  }
+  // Retraso escalonado para la entrada en cascada
+  const retraso = (i) => ({ '--retraso': `${Math.min(i, 16) * 22}ms`, '--o': Math.min(i, 18) * 0.025 })
+  const accion = 'bc-item bc-icono flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-white [&_svg]:h-5 [&_svg]:w-5'
+  const n = opciones.length
+
+  return (
+    <div
+      aria-hidden={!visible}
+      className={`barra-compacta fixed inset-x-0 top-0 z-40 border-b border-gray-200 bg-white/95 backdrop-blur ${visible ? 'visible' : ''}`}
+    >
+      <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-2">
+        <span className="bc-item flex-shrink-0" style={retraso(0)}>
+          <Logo negocio={s.negocio} className="h-8 w-8" />
+        </span>
+        <div className="bc-item hidden min-w-0 max-w-[11rem] lg:block" style={retraso(1)}>
+          <div className="truncate text-sm font-bold leading-tight text-gray-800">{nombre}</div>
+          <div className="truncate text-xs leading-tight text-gray-500">{s.usuario?.nombre}</div>
+        </div>
+
+        {/* Escritorio: íconos de todos los módulos; el actual muestra su nombre */}
+        <nav className="hidden min-w-0 flex-1 items-center justify-center gap-1 overflow-x-auto sm:flex">
+          {opciones.map((m, i) => {
+            const activo = actual?.a === m.a
+            return (
+              <button
+                key={m.a}
+                type="button"
+                tabIndex={visible ? 0 : -1}
+                title={`${m.texto} — ${m.desc}`}
+                onClick={() => !activo && ir(m.a)}
+                style={retraso(i + 2)}
+                className={`bc-item flex h-9 flex-shrink-0 items-center gap-1.5 rounded-lg text-sm ${
+                  activo ? `${m.activo} cursor-default px-3 font-semibold` : 'bc-icono w-9 justify-center border border-transparent hover:border-gray-200 hover:bg-gray-50 hover:shadow-sm'
+                }`}
+              >
+                <span className="text-base">{m.icono}</span>
+                {activo && <span className="whitespace-nowrap">{m.texto}</span>}
+              </button>
+            )
+          })}
+        </nav>
+
+        {/* Móvil: módulo actual + menú desplegable */}
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:hidden">
+          {actual && (
+            <div className={`bc-item flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold ${actual.activo}`} style={retraso(1)}>
+              <span>{actual.icono}</span>
+              <span className="truncate">{actual.texto}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            tabIndex={visible ? 0 : -1}
+            onClick={() => setAbierto(!abierto)}
+            style={retraso(2)}
+            className="bc-item bc-icono flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border bg-gradient-to-r from-blue-50 to-indigo-100 text-lg text-gray-700"
+            aria-label="Menú de navegación"
+            aria-expanded={abierto}
+          >
+            <span className={`bc-menu-icono ${abierto ? 'abierto' : ''}`}>{abierto ? '✕' : '☰'}</span>
+          </button>
+        </div>
+
+        <button type="button" tabIndex={visible ? 0 : -1} onClick={() => ir('/')} style={retraso(n + 2)} className={`${accion} bg-blue-500 hover:bg-blue-600`} title="Inicio">
+          <IconoCasa />
+        </button>
+        <button type="button" tabIndex={visible ? 0 : -1} onClick={() => intentarSalir(s.salir)} style={retraso(n + 3)} className={`${accion} bg-red-500 hover:bg-red-600`} title="Cerrar Sesión">
+          <IconoSalir />
+        </button>
+      </div>
+
+      <div className={`bc-desplegable sm:hidden ${abierto ? 'abierto' : ''}`}>
+        <div>
+          <div className="grid max-h-[70vh] grid-cols-2 gap-1 overflow-y-auto border-t px-4 py-2">
+            {opciones.map((m, i) => {
+              const activo = actual?.a === m.a
+              return (
+                <button
+                  key={m.a}
+                  type="button"
+                  tabIndex={abierto ? 0 : -1}
+                  onClick={() => (activo ? setAbierto(false) : ir(m.a))}
+                  style={retraso(i)}
+                  className={`bc-op flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium ${activo ? m.activo : m.inactivo}`}
+                >
+                  <span>{m.icono}</span>
+                  <span className="truncate">{m.texto}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Flecha flotante para volver al inicio de la página con desplazamiento suave
+function VolverArriba({ visible }) {
+  const subir = () => {
+    const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    window.scrollTo({ top: 0, behavior: suave ? 'smooth' : 'auto' })
+  }
+  return (
+    <button
+      type="button"
+      onClick={subir}
+      tabIndex={visible ? 0 : -1}
+      aria-hidden={!visible}
+      title="Volver arriba"
+      aria-label="Volver arriba"
+      className={`volver-arriba fixed bottom-5 right-5 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white/90 text-gray-700 shadow-lg backdrop-blur hover:bg-white hover:text-blue-600 sm:bottom-6 sm:right-6 ${
+        visible ? 'visible' : ''
+      }`}
+    >
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 19V5" />
+        <path d="m5 12 7-7 7 7" />
+      </svg>
+    </button>
+  )
+}
+
 // Página de módulo: encabezado "Negocio - Módulo", barra de navegación y contenido
 export default function Layout() {
   const s = useSesion()
@@ -228,9 +371,59 @@ export default function Layout() {
   const nombre = s.negocio?.nombre_comercial || s.negocio?.nombre
   const esInicio = pathname === '/'
 
+  // Cada pantalla nueva empieza desde arriba
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  // Avance de la transición (--p): empieza en cuanto el encabezado comienza a salir
+  // y termina cuando el menú normal ya no se ve. Se escribe directo como variable CSS
+  // para no redibujar la página en cada movimiento.
+  const raiz = useRef(null)
+  const centinela = useRef(null)
+  const [compacto, setCompacto] = useState(false)
+  const [arriba, setArriba] = useState(false) // botón flotante "volver arriba"
+  useEffect(() => {
+    const poner = (p) => {
+      raiz.current?.style.setProperty('--p', p.toFixed(3))
+      setCompacto(p > 0.5)
+    }
+    if (esInicio) {
+      setArriba(false)
+      return poner(0)
+    }
+    let pendiente = false
+    const calcular = () => {
+      pendiente = false
+      const el = centinela.current
+      if (!el) return
+      const y = window.scrollY
+      const maximo = document.documentElement.scrollHeight - window.innerHeight
+      let fin = el.getBoundingClientRect().top + y // dónde termina el menú normal
+      if (maximo < fin) fin = maximo // páginas cortas: que igual llegue a completarse
+      poner(fin > 40 ? Math.min(1, Math.max(0, y / fin)) : 0)
+      // La flecha aparece solo en páginas largas, cuando ya se bajó más de media pantalla
+      setArriba(maximo > window.innerHeight * 0.5 && y > window.innerHeight * 0.6)
+    }
+    const alMover = () => {
+      if (!pendiente) {
+        pendiente = true
+        requestAnimationFrame(calcular)
+      }
+    }
+    calcular()
+    window.addEventListener('scroll', alMover, { passive: true })
+    window.addEventListener('resize', alMover)
+    return () => {
+      window.removeEventListener('scroll', alMover)
+      window.removeEventListener('resize', alMover)
+    }
+  }, [esInicio, pathname])
+
   return (
-    <div className="min-h-screen">
+    <div ref={raiz} className="min-h-screen">
       <Fondo url={s.negocio?.fondo_url} />
+      {!esInicio && <BarraCompacta visible={compacto} />}
       {esInicio ? (
         <Encabezado
           titulo={nombre}
@@ -244,15 +437,23 @@ export default function Layout() {
           }
         />
       ) : (
-        <Encabezado
-          titulo={`${nombre} - ${actual?.texto || ''}`}
-          subtitulo={`Bienvenido, ${s.usuario?.nombre} (${ROLES[s.usuario?.rol] || s.usuario?.rol})${sincronizando ? ' · sincronizando…' : ''}`}
-        />
+        <div className="se-desvanece">
+          <Encabezado
+            titulo={`${nombre} - ${actual?.texto || ''}`}
+            subtitulo={`Bienvenido, ${s.usuario?.nombre} (${ROLES[s.usuario?.rol] || s.usuario?.rol})${sincronizando ? ' · sincronizando…' : ''}`}
+          />
+        </div>
       )}
       <main className="mx-auto max-w-7xl px-4 py-4 sm:py-4">
-        {!esInicio && <BarraNavegacion />}
+        {!esInicio && (
+          <div className="se-desvanece">
+            <BarraNavegacion />
+          </div>
+        )}
+        {!esInicio && <div ref={centinela} />}
         <Outlet />
       </main>
+      {!esInicio && <VolverArriba visible={arriba} />}
     </div>
   )
 }
