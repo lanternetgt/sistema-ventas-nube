@@ -7,7 +7,7 @@ import { imprimir } from '../lib/recibos'
 import { cargarDocumento } from '../lib/documentos'
 import BuscadorProducto from '../componentes/BuscadorProducto'
 import ModalRecibo from '../componentes/ModalRecibo'
-import ClienteVenta, { clienteVacio } from '../componentes/BuscadorCliente'
+import ClienteVenta, { clienteDesdeRegistro, clienteVacio, datosClienteParaVenta } from '../componentes/BuscadorCliente'
 import { useAutorizacion } from '../componentes/Autorizacion'
 import { borrarBorrador, guardarBorrador, leerBorrador, ponerGuardia } from '../lib/salida'
 import { Aviso, Boton, Campo, InputFecha, Input, Modal, Panel, Seccion, Select, Tarjeta, claseTd, claseTh } from '../componentes/ui'
@@ -176,7 +176,8 @@ export default function Ventas({ modo = 'venta' }) {
     if (!lineas.length) return setError('El carrito está vacío.')
     if (lineas.some((l) => l.cant <= 0)) return setError('Hay productos con cantidad cero.')
     if (tipoPago === 'CUOTAS' && !plan) return setError('Selecciona el número de cuotas.')
-    if (tipoPago === 'CREDITO' && !cliente.id) return setError('Para vender al crédito selecciona un cliente registrado de la lista.')
+    // Como el sistema anterior: al crédito solo con un cliente que ya tiene cuenta de crédito abierta
+    if (tipoPago === 'CREDITO' && (!cliente.id || cliente.esCF)) return setError('Para vender al crédito elige de la lista un cliente que tenga cuenta de crédito (se abre en Cuentas Crédito).')
     if (!esCot && !permiteNegativo) {
       const falta = lineas.find((l) => {
         const enCarrito = lineas.filter((x) => x.producto_id === l.producto_id).reduce((a, x) => a + x.cant, 0)
@@ -193,8 +194,7 @@ export default function Ventas({ modo = 'venta' }) {
       notas: notas || null,
       items: lineas.map((l) => ({ producto_id: l.producto_id, cantidad: l.cant, precio: l.precioNum })),
     }
-    if (cliente.id) p.cliente_id = cliente.id
-    else if (cliente.nombre.trim()) p.cliente = { nombre: cliente.nombre.trim(), nit: cliente.nit, telefono: cliente.telefono, direccion: cliente.direccion }
+    Object.assign(p, datosClienteParaVenta(cliente))
     if (esCot) {
       p.id = editandoId
       p.validez_dias = Number(validez) || 15
@@ -205,6 +205,9 @@ export default function Ventas({ modo = 'venta' }) {
 
     // Sin internet: guardar la venta en este equipo para enviarla al volver la conexión
     if (!esCot && navigator.onLine === false) return guardarSinConexion(p)
+
+    // Crédito: confirmar con el límite, saldo y disponible del cliente (como el sistema anterior)
+    if (!esCot && tipoPago === 'CREDITO' && !(await confirmarCredito())) return
 
     setGuardando(true)
     try {
@@ -222,6 +225,23 @@ export default function Ventas({ modo = 'venta' }) {
     } finally {
       setGuardando(false)
     }
+  }
+
+  const [credito, setCredito] = useState(null) // { cuenta, nuevo, cargando, error }
+  const respuestaCredito = useRef(null)
+  const confirmarCredito = async () => {
+    setCredito({ cargando: true })
+    const info = { cuenta: null }
+    const { data, error: err } = await supabase.from('cuentas_credito').select('limite, saldo, dias_credito, estado').eq('cliente_id', cliente.id).maybeSingle()
+    if (err) info.error = 'No se pudo consultar la cuenta de crédito; se validará al guardar.'
+    info.cuenta = data || null
+    setCredito(info)
+    return new Promise((res) => { respuestaCredito.current = res })
+  }
+  const cerrarCredito = (ok) => {
+    setCredito(null)
+    respuestaCredito.current?.(ok)
+    respuestaCredito.current = null
   }
 
   const guardarSinConexion = (p) => {
@@ -276,7 +296,7 @@ export default function Ventas({ modo = 'venta' }) {
       const d = await cargarDocumento('cotizacion', id, cat.productoPorId)
       const c = cat.clientes.find((x) => x.id === d.cliente_id)
       setEditandoId(id)
-      setCliente(c && !c.es_consumidor_final ? { id: c.id, nombre: c.nombre, nit: c.nit, telefono: c.telefono || '', direccion: c.direccion || '', codigo: c.codigo } : clienteVacio())
+      setCliente(c && !c.es_consumidor_final ? clienteDesdeRegistro(c) : clienteVacio())
       setTipoPago(d.tipo_pago)
       setPlanId(d.plan_cuotas_id || '')
       setNotas(d.notas || '')
@@ -524,7 +544,7 @@ export default function Ventas({ modo = 'venta' }) {
           <br />1. Escriba el nombre del cliente y seleccione de la lista para usar uno existente
           <br />2. Si el cliente no existe, se creará automáticamente con los datos proporcionados
           <br />3. Si no se ingresa NIT, se registrará como "CF"; sin nombre, como {cat.consumidorFinal?.nombre || 'Consumidor final'}
-          {!esCot && <><br />4. Para venta a crédito, el cliente debe estar registrado y tener límite disponible</>}
+          {!esCot && <><br />4. Para venta a crédito, el cliente debe estar registrado y tener su cuenta de crédito abierta; si excede su límite, un encargado debe autorizar</>}
         </div>
       </Seccion>
 
@@ -570,6 +590,9 @@ export default function Ventas({ modo = 'venta' }) {
           : `✅ Venta ${resultado.folio} registrada${resultado.tipo_pago === 'CREDITO' ? ' al crédito' : ''} por ${dinero(resultado.total, s.moneda)}`)}
       />
       {autorizacion.modal}
+      {credito && (
+        <ModalCredito info={credito} total={total} cliente={cliente.nombre.trim()} moneda={s.moneda} onListo={cerrarCredito} />
+      )}
 
       <Modal abierto={!!salida} titulo={esCot ? '📄 Tienes una cotización en proceso' : '🛒 Tienes una venta en proceso'} onCerrar={() => setSalida(null)}>
         <p className="text-gray-700">
@@ -1139,6 +1162,63 @@ function DetalleDocumento({ id, esCot, onCerrar, autorizacion, onReimprimir, onE
           </div>
         </div>
       )}
+    </Modal>
+  )
+}
+
+
+// Confirmación de venta al crédito: límite, saldo, disponible y nuevo saldo
+function ModalCredito({ info, total, cliente, moneda, onListo }) {
+  const fila = (t, v, clase = '') => (
+    <div className="flex justify-between py-1"><span className="text-gray-600">{t}</span><span className={`font-semibold ${clase}`}>{v}</span></div>
+  )
+  if (info.cargando) {
+    return <Modal abierto titulo="💳 Venta al crédito" onCerrar={() => onListo(false)} ancho="max-w-md"><p className="text-sm text-gray-500">Consultando la cuenta de crédito…</p></Modal>
+  }
+  const c = info.cuenta
+  if (!c && !info.error) {
+    return (
+      <Modal abierto titulo="💳 Venta al crédito" onCerrar={() => onListo(false)} ancho="max-w-md">
+        <div className="space-y-3 text-sm" data-modal-credito>
+          <p><strong>Cliente:</strong> {cliente}</p>
+          <Aviso>Este cliente no tiene cuenta de crédito. Ábrela primero en Cuentas Crédito con su límite y vuelve a completar la venta.</Aviso>
+          <div className="flex justify-end"><Boton variante="secundario" onClick={() => onListo(false)} autoFocus>Entendido</Boton></div>
+        </div>
+      </Modal>
+    )
+  }
+  const limite = c ? (c.limite == null ? null : Number(c.limite)) : null
+  const saldo = c ? Number(c.saldo) : 0
+  const dias = c ? c.dias_credito : null
+  const disponible = limite == null ? null : Math.max(limite - saldo, 0)
+  const nuevo = saldo + total
+  const excede = limite != null && nuevo > limite
+  const inactiva = c && c.estado !== 'ACTIVA'
+  return (
+    <Modal abierto titulo="💳 Confirmar venta al crédito" onCerrar={() => onListo(false)} ancho="max-w-md">
+      <div className="space-y-3 text-sm" data-modal-credito>
+        <p><strong>Cliente:</strong> {cliente}</p>
+        {info.error && <Aviso>{info.error}</Aviso>}
+        <div className="rounded-lg border bg-gray-50 p-3">
+          {fila('Límite de crédito', limite == null ? 'Sin límite' : dinero(limite, moneda))}
+          {fila('Saldo actual', dinero(saldo, moneda), saldo > 0 ? 'text-red-600' : '')}
+          {fila('Disponible', disponible == null ? 'Sin límite' : dinero(disponible, moneda), 'text-green-700')}
+          <div className="my-1 border-t" />
+          {fila('Esta venta', dinero(total, moneda))}
+          {fila('Nuevo saldo', dinero(nuevo, moneda), excede ? 'text-red-600' : '')}
+          {dias != null && fila('Vence en', `${dias} días`)}
+        </div>
+        {inactiva && <Aviso>La cuenta de crédito del cliente está {c.estado.toLowerCase()}. No se puede vender al crédito.</Aviso>}
+        {excede && !inactiva && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-800">
+            ⚠️ La venta excede el límite por {dinero(nuevo - limite, moneda)}. Si no tienes permiso para excederlo, se pedirá la autorización de un encargado.
+          </div>
+        )}
+        <div className="flex justify-end gap-2 pt-1">
+          <Boton variante="secundario" onClick={() => onListo(false)}>Cancelar</Boton>
+          <Boton disabled={inactiva} onClick={() => onListo(true)} autoFocus>💳 Confirmar venta</Boton>
+        </div>
+      </div>
     </Modal>
   )
 }

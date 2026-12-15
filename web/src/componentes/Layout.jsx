@@ -64,6 +64,11 @@ export const MENU = [
     inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-red-300 hover:shadow-md hover:bg-gradient-to-r hover:from-red-50 hover:to-pink-50',
   },
   {
+    a: '/clientes', texto: 'Clientes', icono: '👥', permiso: 'clientes.ver', desc: 'Datos de clientes, compras y saldo', colorIcono: 'text-sky-500',
+    activo: 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md',
+    inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-sky-300 hover:shadow-md hover:bg-gradient-to-r hover:from-sky-50 hover:to-blue-50',
+  },
+  {
     a: '/caja', texto: 'Caja', icono: '💵', permiso: 'caja.corte', desc: 'Corte de caja: efectivo esperado contra contado', colorIcono: 'text-emerald-500',
     activo: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md',
     inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-emerald-300 hover:shadow-md hover:bg-gradient-to-r hover:from-emerald-50 hover:to-teal-50',

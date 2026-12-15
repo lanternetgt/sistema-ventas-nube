@@ -2,7 +2,7 @@
 --  INSTALACIÓN NUEVA — PARTE 2 de 4
 --  Solo para un proyecto de Supabase VACÍO. Ejecuta las partes en orden
 --  (1, 2, ...) en SQL Editor → "Run". No ejecutes después los ACTUALIZAR_00xx:
---  estas partes ya los incluyen (migraciones 0001 a 0024).
+--  estas partes ya los incluyen (migraciones 0001 a 0027).
 --  Contiene: 0004_operaciones.sql, 0005_seguridad_admin.sql, 0006_marca.sql, 0007_permisos_tablas.sql, 0008_credito_consultas.sql
 -- =====================================================================
 
@@ -1544,3 +1544,4 @@ revoke execute on function public.abonos_recientes(int) from public, anon;
 grant execute on function public.creditos_resumen(text, text) to authenticated, service_role;
 grant execute on function public.estado_cuenta(uuid, date) to authenticated, service_role;
 grant execute on function public.abonos_recientes(int) to authenticated, service_role;
+

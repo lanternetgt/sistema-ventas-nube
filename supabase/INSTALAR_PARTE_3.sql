@@ -2,8 +2,8 @@
 --  INSTALACIÓN NUEVA — PARTE 3 de 4
 --  Solo para un proyecto de Supabase VACÍO. Ejecuta las partes en orden
 --  (1, 2, ...) en SQL Editor → "Run". No ejecutes después los ACTUALIZAR_00xx:
---  estas partes ya los incluyen (migraciones 0001 a 0024).
---  Contiene: 0009_envios.sql, 0010_gastos.sql, 0011_reportes.sql, 0012_inventario_config.sql, 0013_envios_tarjetas.sql, 0014_fotos_entrega.sql, 0015_orden_lineas.sql, 0016_catalogo_conteo.sql, 0017_resumen_compatible.sql, 0018_resumen_pagos_rango.sql, 0019_respaldo_escritura.sql, 0020_respaldo_controlado.sql, 0021_inactividad.sql, 0022_superadmin_2fa.sql
+--  estas partes ya los incluyen (migraciones 0001 a 0027).
+--  Contiene: 0009_envios.sql, 0010_gastos.sql, 0011_reportes.sql, 0012_inventario_config.sql, 0013_envios_tarjetas.sql, 0014_fotos_entrega.sql, 0015_orden_lineas.sql, 0016_catalogo_conteo.sql, 0017_resumen_compatible.sql, 0018_resumen_pagos_rango.sql, 0019_respaldo_escritura.sql, 0020_respaldo_controlado.sql, 0021_inactividad.sql
 -- =====================================================================
 
 -- >>>>>>>>>>>>>>>>>>>> 0009_envios.sql
@@ -1520,26 +1520,3 @@ end $$;
 
 notify pgrst, 'reload schema';
 
--- >>>>>>>>>>>>>>>>>>>> 0022_superadmin_2fa.sql
--- =====================================================================
---  0022 · Verificación en dos pasos para el superadmin
---  Si el superadmin activó la verificación en dos pasos (factor TOTP
---  verificado), la base de datos solo lo reconoce como superadmin cuando su
---  sesión está verificada con el código (nivel aal2). Así, aunque alguien
---  obtenga su contraseña, sin el teléfono no puede administrar la plataforma.
---  Si no tiene factor activado, funciona igual que antes.
---
---  Si pierdes el teléfono: en Supabase → SQL Editor ejecuta
---    delete from auth.mfa_factors
---     where user_id = (select user_id from public.superadmins limit 1);
---  y vuelve a activarla desde el panel de Plataforma.
--- =====================================================================
-create or replace function public.es_superadmin()
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.superadmins where user_id = auth.uid())
-     and (coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
-          or not exists (select 1 from auth.mfa_factors f
-                          where f.user_id = auth.uid() and f.status = 'verified'))
-$$;
-
-notify pgrst, 'reload schema';

@@ -187,12 +187,13 @@ begin
          'tipo_pago', 'CREDITO', 'items', jsonb_build_array(jsonb_build_object('producto_id', v_cem, 'cantidad', 4))));
   v_venta := (r->>'id')::uuid;
   assert (select saldo from cuentas_credito where cliente_id = v_cli) = 340;
-  begin
-    perform public.registrar_venta(jsonb_build_object('sucursal_id', v_suc, 'cliente_id', v_cli,
+  begin  -- el administrador puede exceder el límite (queda en auditoría); se deshace para no alterar lo demás
+    r := public.registrar_venta(jsonb_build_object('sucursal_id', v_suc, 'cliente_id', v_cli,
          'tipo_pago', 'CREDITO', 'items', jsonb_build_array(jsonb_build_object('producto_id', v_cem, 'cantidad', 2))));
-    raise exception 'debió exceder el límite';
+    assert exists (select 1 from auditoria where accion = 'credito_limite_excedido' and registro_id = r->>'id'), 'auditoría límite';
+    raise exception 'deshacer';
   exception when raise_exception then
-    if sqlerrm not like 'La venta excede el límite%' then raise; end if;
+    if sqlerrm <> 'deshacer' then raise; end if;
   end;
   a := public.registrar_abono(v_cli, 100);
   assert (select saldo_pendiente from ventas where id = v_venta) = 240;
@@ -669,6 +670,190 @@ begin
   assert (select cantidad from stock where producto_id = prod and sucursal_id = suc) = stock0 - 1, 'el stock se descontó dos veces';
   assert (select hecha_sin_conexion from ventas where id = (v1->>'id')::uuid) < now(), 'hora real de la venta';
   raise notice 'OK 26  venta sin conexión % enviada dos veces: una sola venta y un solo descuento de stock', v1->>'folio';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 27. clientes: crear, editar al vender y protecciones
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare
+  suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+  prod uuid;
+  it jsonb;
+  v jsonb; c1 uuid; n0 int; cf uuid;
+begin
+  select producto_id into prod from stock where sucursal_id = suc order by cantidad desc limit 1;
+  it := jsonb_build_array(jsonb_build_object('producto_id', prod, 'cantidad', 1));
+  -- cliente nuevo al vender
+  v := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', it,
+         'cliente', jsonb_build_object('nombre', 'Pedro Prueba', 'nit', '123-456-7', 'telefono', '5555-0000')));
+  select cliente_id into c1 from ventas where id = (v->>'id')::uuid;
+  assert (select nit from clientes where id = c1) = '1234567', 'cliente nuevo con NIT normalizado';
+  select count(*) into n0 from clientes;
+
+  -- cliente elegido + datos cambiados en pantalla → se actualiza (como el sistema anterior)
+  perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', it, 'cliente_id', c1,
+         'cliente', jsonb_build_object('nombre', 'Pedro Prueba López', 'nit', '1234567', 'telefono', '5555-9999', 'direccion', 'Zona 1')));
+  assert (select nombre || '|' || telefono || '|' || direccion from clientes where id = c1) = 'Pedro Prueba López|5555-9999|Zona 1', 'actualizado';
+  assert exists (select 1 from auditoria where accion = 'cliente_actualizado' and registro_id = c1::text
+                   and detalle->'antes'->>'nombre' = 'Pedro Prueba' and detalle->'despues'->>'telefono' = '5555-9999'), 'auditoría';
+
+  -- nombre escrito igual (sin tildes ni mayúsculas) sin elegir de la lista → usa el mismo cliente
+  v := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', it,
+         'cliente', jsonb_build_object('nombre', '  pedro prueba lopez ', 'nit', '1234567', 'telefono', '5555-9999', 'direccion', 'Zona 1')));
+  assert (select cliente_id from ventas where id = (v->>'id')::uuid) = c1 and (select count(*) from clientes) = n0, 'no debía duplicar';
+
+  -- NIT de otro cliente: se rechaza
+  insert into clientes (negocio_id, codigo, nombre, nit) values (public.mi_negocio(), '', 'Otra Persona', '7654321');
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', it, 'cliente_id', c1,
+           'cliente', jsonb_build_object('nombre', 'Pedro Prueba López', 'nit', '7654321')));
+    raise exception 'debía rechazar el NIT repetido';
+  exception when raise_exception then
+    if sqlerrm not like 'El NIT 7654321 ya pertenece%' then raise; end if;
+  end;
+
+  -- el cliente general no cambia aunque lleguen datos
+  select id into cf from clientes where es_consumidor_final;
+  perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', it, 'cliente_id', cf,
+         'cliente', jsonb_build_object('nombre', 'Juan', 'nit', '999')));
+  assert (select nombre from clientes where id = cf) <> 'Juan', 'el cliente general no debía cambiar';
+  begin
+    update clientes set nombre = 'Otro nombre' where id = cf;
+    raise exception 'debía bloquear';
+  exception when raise_exception then
+    if sqlerrm not like 'El cliente general%' then raise; end if;
+  end;
+
+  assert (select count(*) from public.lista_clientes()) >= 3, 'lista de clientes';
+  raise notice 'OK 27  clientes: se crean y se actualizan al vender, mismo nombre = mismo cliente, NIT único, cliente general protegido';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 28. crédito al vender (como el sistema anterior)
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+insert into rol_permisos (rol_id, negocio_id, permiso)
+select r.id, r.negocio_id, 'credito.vender' from roles r where r.negocio_id = public.mi_negocio() and r.nombre = 'Vendedor';
+insert into clientes (negocio_id, codigo, nombre, nit) values (public.mi_negocio(), '', 'Cliente Crédito Nuevo', '5550001');
+select public.guardar_cuenta_credito((select id from clientes where nombre = 'Cliente Crédito Nuevo'), 100, 15);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');  -- vendedor: vende al crédito, sin gestionar ni exceder
+set role authenticated;
+do $$
+declare suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        pr uuid := (select producto_id from stock where sucursal_id = (select sucursal_id from usuarios where id = auth.uid())
+                    order by cantidad desc limit 1);
+        precio numeric;
+        cant int; r jsonb; v_cli uuid; tok uuid;
+begin
+  assert not public.tengo_permiso('credito.gestionar') and not public.tengo_permiso('credito.exceder_limite'), 'permisos del vendedor';
+  select precio_venta into precio from public.catalogo_productos() where id = pr;
+  assert precio > 0, 'precio del producto';
+  cant := greatest(1, floor(40 / precio))::int;     -- cabe en el límite de 100; el doble ya lo excede
+  -- sin cuenta de crédito no se vende al crédito (la cuenta no se crea sola)
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'tipo_pago', 'CREDITO',
+           'cliente', jsonb_build_object('nombre', 'Cliente Sin Cuenta', 'nit', '5550002'),
+           'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 1))));
+    raise exception 'debía exigir la cuenta';
+  exception when raise_exception then
+    if sqlerrm not like 'El cliente Cliente Sin Cuenta no tiene cuenta de crédito%' then raise; end if;
+  end;
+  assert not exists (select 1 from clientes where nombre = 'Cliente Sin Cuenta'), 'no debía quedar el cliente';
+
+  -- con cuenta abierta (límite 100, 15 días): la venta pasa
+  select id into v_cli from clientes where nombre = 'Cliente Crédito Nuevo';
+  r := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'tipo_pago', 'CREDITO', 'cliente_id', v_cli,
+         'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', cant))));
+  assert (select saldo = (r->>'total')::numeric from cuentas_credito where cliente_id = v_cli), 'saldo';
+  assert (select fecha_vencimiento from ventas where id = (r->>'id')::uuid) = current_date + 15, 'vencimiento';
+
+  -- excede el límite: pide autorización (hint requiere_autorizacion) con el detalle
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'tipo_pago', 'CREDITO', 'cliente_id', v_cli,
+           'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', cant * 2))));
+    raise exception 'debía pedir autorización';
+  exception when insufficient_privilege then
+    if sqlerrm not like 'La venta excede el límite de crédito (límite 100.00%' then raise; end if;
+  end;
+  -- con la autorización del gerente, pasa y queda registrado quién autorizó
+  tok := public.solicitar_autorizacion('gerente', 'clave123', 'venta_precio');
+  r := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'tipo_pago', 'CREDITO', 'cliente_id', v_cli, 'autorizacion_id', tok,
+         'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', cant * 2))));
+  assert (select autorizado_por from ventas where id = (r->>'id')::uuid) = '00000000-0000-0000-0000-0000000000a3', 'autorizado por gerente';
+  assert (select saldo > limite from cuentas_credito where cliente_id = v_cli), 'saldo sobre el límite';
+
+  -- un mismo pase sirve para precio + límite en la misma venta
+  tok := public.solicitar_autorizacion('gerente', 'clave123', 'venta_precio');
+  r := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'tipo_pago', 'CREDITO', 'cliente_id', v_cli, 'autorizacion_id', tok,
+         'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', cant, 'precio', precio + 1))));
+  assert (select autorizado_por from ventas where id = (r->>'id')::uuid) = '00000000-0000-0000-0000-0000000000a3', 'pase doble';
+
+  -- el cliente general nunca al crédito
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'tipo_pago', 'CREDITO',
+           'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 1))));
+    raise exception 'el cliente general no debía comprar al crédito';
+  exception when raise_exception then
+    if sqlerrm not like 'Para vender al crédito%' then raise; end if;
+  end;
+  raise notice 'OK 28 crédito: exige cuenta abierta, exceder límite con autorización de encargado (también junto con precio)';
+end $$;
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v_cli uuid := (select id from clientes where nombre = 'Cliente Crédito Nuevo');
+begin
+  assert (select count(*) from auditoria a join ventas v on v.id::text = a.registro_id
+          where a.accion = 'credito_limite_excedido' and v.cliente_id = v_cli
+            and a.detalle->>'autorizado_por' = '00000000-0000-0000-0000-0000000000a3') = 2, 'auditoría límite';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 29. anular una línea de un ingreso
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        r jsonb; c uuid; d1 uuid; d2 uuid; s0 numeric; t numeric;
+        a uuid := (select id from productos where nombre = 'Producto Línea A');
+begin
+  r := public.registrar_compra(jsonb_build_object('sucursal_id', suc, 'items', jsonb_build_array(
+         jsonb_build_object('producto', jsonb_build_object('nombre', 'Producto Línea A'), 'cantidad', 5, 'costo', 10, 'precio_venta', 20),
+         jsonb_build_object('producto', jsonb_build_object('nombre', 'Producto Línea B'), 'cantidad', 3, 'costo', 7, 'precio_venta', 15))));
+  c := (r->>'id')::uuid;
+  select d.id into d1 from compra_detalle d join productos p on p.id = d.producto_id where d.compra_id = c and p.nombre = 'Producto Línea A';
+  select d.id into d2 from compra_detalle d join productos p on p.id = d.producto_id where d.compra_id = c and p.nombre = 'Producto Línea B';
+  assert (select total from compras where id = c) = 71, 'total inicial';
+
+  -- se vende parte del producto B: su línea ya no se puede anular
+  perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items',
+          jsonb_build_array(jsonb_build_object('producto_id', (select producto_id from compra_detalle where id = d2), 'cantidad', 1))));
+  begin
+    perform public.anular_linea_compra(d2, 'Error');
+    raise exception 'debía bloquear';
+  exception when raise_exception then
+    if sqlerrm not like 'Stock insuficiente%' then raise; end if;
+  end;
+
+  -- la línea A sí: sale del stock, se quita la línea y el total baja a 21
+  r := public.anular_linea_compra(d1, 'Producto equivocado');
+  assert not (r->>'ingreso_anulado')::boolean, r::text;
+  assert (select total from compras where id = c) = 21 and (select estado from compras where id = c) <> 'ANULADA', 'total recalculado';
+  assert not exists (select 1 from compra_detalle where id = d1), 'línea quitada';
+  assert (select cantidad from stock s join productos p on p.id = s.producto_id where p.nombre = 'Producto Línea A' and s.sucursal_id = suc) = 0, 'stock A';
+  assert exists (select 1 from auditoria where accion = 'anular_linea_compra' and detalle->>'producto' = 'Producto Línea A'
+                   and (detalle->>'total_nuevo')::numeric = 21), 'auditoría';
+  begin
+    perform public.anular_linea_compra(d1, 'Otra vez');
+    raise exception 'debía fallar';
+  exception when raise_exception then
+    if sqlerrm not like 'Línea de ingreso no encontrada%' then raise; end if;
+  end;
+  raise notice 'OK 29 anular línea de ingreso: stock retirado, total recalculado (71 → 21), bloqueada si ya se vendió, en auditoría';
 end $$;
 reset role;
 

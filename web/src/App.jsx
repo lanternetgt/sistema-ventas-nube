@@ -19,6 +19,7 @@ import Plataforma from './paginas/Plataforma'
 import { CuentasCredito, EstadoCuenta, PagosCredito } from './paginas/Credito'
 import Gastos from './paginas/Gastos'
 import Caja from './paginas/Caja'
+import Clientes from './paginas/Clientes'
 import { CrearEnvio, GestionEnvios } from './paginas/Envios'
 
 // El resumen usa chart.js: se descarga solo al abrir esa pantalla
@@ -60,6 +61,7 @@ function Rutas() {
           <Route path="envios" element={<Protegida permiso="envios.ver" modulo="envios"><GestionEnvios /></Protegida>} />
           <Route path="envios/nuevo" element={<Protegida permiso="envios.gestionar" modulo="envios"><CrearEnvio /></Protegida>} />
           <Route path="gastos" element={<Protegida permiso="gastos.ver" modulo="gastos"><Gastos /></Protegida>} />
+          <Route path="clientes" element={<Protegida permiso="clientes.ver"><Clientes /></Protegida>} />
           <Route path="caja" element={<Protegida permiso="caja.corte"><Caja /></Protegida>} />
           <Route path="reportes" element={<Protegida permiso="reportes.ver"><Suspense fallback={<Cargando />}><Reportes /></Suspense></Protegida>} />
           <Route path="usuarios" element={<Protegida permiso="usuarios.gestionar"><Usuarios /></Protegida>} />

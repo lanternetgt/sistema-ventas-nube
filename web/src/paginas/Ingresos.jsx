@@ -300,6 +300,7 @@ function Historial({ recarga, onCambio }) {
   const [abierto, setAbierto] = useState(null)
   const [detalle, setDetalle] = useState({})
   const [anular, setAnular] = useState(null)
+  const [anularLinea, setAnularLinea] = useState(null) // { fila, linea }
 
   const cargar = useCallback(async () => {
     const fin = new Date(`${f.fin}T00:00:00`)
@@ -319,7 +320,7 @@ function Historial({ recarga, onCambio }) {
     if (abierto === id) return setAbierto(null)
     setAbierto(id)
     if (!detalle[id]) {
-      const { data } = await supabase.from('compra_detalle').select('cantidad, costo_unitario, subtotal, precio_venta_nuevo, productos(nombre)').eq('compra_id', id)
+      const { data } = await supabase.from('compra_detalle').select('id, cantidad, costo_unitario, subtotal, precio_venta_nuevo, productos(nombre)').eq('compra_id', id)
       setDetalle((d) => ({ ...d, [id]: data || [] }))
     }
   }
@@ -378,9 +379,12 @@ function Historial({ recarga, onCambio }) {
                       {(detalle[r.id] || []).map((d, i) => (
                         <div key={i} className="flex justify-between border-b border-blue-100 py-1">
                           <span>{fmtCant(d.cantidad)} × {d.productos?.nombre}</span>
-                          <span>
+                          <span className="flex items-center gap-2">
                             {dinero(d.costo_unitario, s.moneda)} = {dinero(d.subtotal, s.moneda)}
-                            {d.precio_venta_nuevo != null && <span className="ml-2 text-amber-700">(nuevo precio {dinero(d.precio_venta_nuevo, s.moneda)})</span>}
+                            {d.precio_venta_nuevo != null && <span className="text-amber-700">(nuevo precio {dinero(d.precio_venta_nuevo, s.moneda)})</span>}
+                            {r.estado !== 'ANULADA' && s.puede('compras.anular') && (
+                              <button className="rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-700 hover:bg-red-200" title="Anular solo esta línea" onClick={() => setAnularLinea({ fila: r, linea: d })}>🗑️</button>
+                            )}
                           </span>
                         </div>
                       ))}
@@ -394,6 +398,22 @@ function Historial({ recarga, onCambio }) {
         </Tabla>
       </div>
       <AnularIngreso fila={anular} onCerrar={() => setAnular(null)} onListo={() => { setAnular(null); onCambio() }} />
+      <AnularLinea
+        datos={anularLinea}
+        onCerrar={() => setAnularLinea(null)}
+        onListo={(r) => {
+          const id = anularLinea.fila.id
+          setAnularLinea(null)
+          setDetalle((x) => ({ ...x, [id]: undefined }))
+          if (abierto === id && !r.ingreso_anulado) {
+            supabase.from('compra_detalle').select('id, cantidad, costo_unitario, subtotal, precio_venta_nuevo, productos(nombre)').eq('compra_id', id)
+              .then(({ data }) => setDetalle((x) => ({ ...x, [id]: data || [] })))
+          }
+          avisar(r.ingreso_anulado ? `Era la última línea: el ingreso ${r.folio} quedó anulado` : `Línea de ${r.producto} anulada. Nuevo total de ${r.folio}: ${dinero(r.total, s.moneda)}`)
+          cargar()
+          onCambio()
+        }}
+      />
     </Seccion>
   )
 }
@@ -420,6 +440,45 @@ function AnularIngreso({ fila, onCerrar, onListo }) {
         <div className="flex justify-end gap-2">
           <Boton variante="secundario" onClick={onCerrar}>Cancelar</Boton>
           <Boton variante="peligro" onClick={ok} disabled={!motivo.trim()}>Anular</Boton>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function AnularLinea({ datos, onCerrar, onListo }) {
+  const s = useSesion()
+  const [motivo, setMotivo] = useState('')
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  useEffect(() => { setMotivo(''); setError('') }, [datos])
+  if (!datos) return null
+  const { fila, linea } = datos
+  const ok = async () => {
+    setEnviando(true)
+    try {
+      onListo(await rpc('anular_linea_compra', { p_detalle: linea.id, p_motivo: motivo }))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+  return (
+    <Modal abierto titulo={`Anular línea del ingreso ${fila.folio}`} onCerrar={onCerrar} ancho="max-w-sm">
+      <div className="space-y-4">
+        <div className="rounded-lg border bg-gray-50 p-3 text-sm">
+          <p className="font-medium">{fmtCant(linea.cantidad)} × {linea.productos?.nombre}</p>
+          <p className="text-gray-600">{dinero(linea.costo_unitario, s.moneda)} c/u = {dinero(linea.subtotal, s.moneda)}</p>
+        </div>
+        <p className="text-sm text-gray-600">
+          Se retirará del inventario solo este producto y el total del ingreso se recalculará. Si esa mercadería ya se vendió, el sistema no lo permitirá. Si es la única línea, se anula el ingreso completo.
+        </p>
+        <Campo etiqueta="Motivo"><Input value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus /></Campo>
+        <Aviso>{error}</Aviso>
+        <div className="flex justify-end gap-2">
+          <Boton variante="secundario" onClick={onCerrar}>Cancelar</Boton>
+          <Boton variante="peligro" onClick={ok} disabled={!motivo.trim() || enviando}>Anular línea</Boton>
         </div>
       </div>
     </Modal>

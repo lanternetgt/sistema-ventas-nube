@@ -2,7 +2,7 @@
 --  INSTALACIÓN NUEVA — PARTE 1 de 4
 --  Solo para un proyecto de Supabase VACÍO. Ejecuta las partes en orden
 --  (1, 2, ...) en SQL Editor → "Run". No ejecutes después los ACTUALIZAR_00xx:
---  estas partes ya los incluyen (migraciones 0001 a 0024).
+--  estas partes ya los incluyen (migraciones 0001 a 0027).
 --  Contiene: 0001_base.sql, 0002_catalogos.sql, 0003_inventario.sql
 -- =====================================================================
 
@@ -907,3 +907,4 @@ begin
     on k.sucursal_id = st.sucursal_id and k.producto_id = st.producto_id
   where st.negocio_id = v_neg and st.cantidad <> coalesce(k.total, 0);
 end $$;
+

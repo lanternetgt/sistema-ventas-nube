@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useSesion } from '../lib/sesion'
 import { useCatalogo } from '../lib/catalogo'
@@ -601,6 +601,17 @@ export function EstadoCuenta() {
   const [ec, setEc] = useState(null)
   const [formato, setFormato] = useState(localStorage.getItem('formato_recibo') || 'normal')
   const clienteId = params.get('cliente')
+  const [abiertas, setAbiertas] = useState({}) // venta → 'cargando' | documento
+  const verProductos = async (id) => {
+    if (abiertas[id]) return setAbiertas((a) => ({ ...a, [id]: null }))
+    setAbiertas((a) => ({ ...a, [id]: 'cargando' }))
+    try {
+      const doc = await cargarDocumento('venta', id, cat.productoPorId)
+      setAbiertas((a) => ({ ...a, [id]: doc }))
+    } catch {
+      setAbiertas((a) => ({ ...a, [id]: null }))
+    }
+  }
 
   useEffect(() => {
     setEc(null)
@@ -653,6 +664,17 @@ export function EstadoCuenta() {
           <Caja titulo="Total Abonado" valor={dinero(totalAbonado, s.moneda)} clase="text-green-600" />
         </div>
 
+        <div className="mb-6 grid gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border bg-white p-4">
+            <h3 className="mb-3 font-semibold text-gray-700">📈 Evolución de Saldo (últimos 6 meses)</h3>
+            <GraficaSaldo movimientos={movimientos} moneda={s.moneda} />
+          </div>
+          <div className="rounded-xl border bg-white p-4">
+            <h3 className="mb-3 font-semibold text-gray-700">📋 Resumen de Actividad</h3>
+            <ResumenActividad ec={ec} moneda={s.moneda} />
+          </div>
+        </div>
+
         <Seccion titulo="Ventas al crédito">
           <div className="overflow-x-auto">
             <Tabla className="w-full" exportar="Estado de cuenta - ventas">
@@ -662,10 +684,15 @@ export function EstadoCuenta() {
               </tr></thead>
               <tbody>
                 {[...ec.ventas].reverse().map((v) => {
+                  const abierta = abiertas[v.id]
                   const est = v.estado === 'ANULADA' ? ['ANULADA', 'bg-gray-200 text-gray-600'] : Number(v.saldo_pendiente) <= 0 ? ['PAGADA', 'bg-green-100 text-green-700'] : v.vencida ? ['VENCIDA', 'bg-red-100 text-red-700'] : Number(v.abonado) > 0 ? ['PARCIAL', 'bg-yellow-100 text-yellow-800'] : ['PENDIENTE', 'bg-blue-100 text-blue-700']
                   return (
-                    <tr key={v.id} className="border-b">
-                      <td className={`${claseTd} font-medium`}>{v.folio}</td>
+                    <Fragment key={v.id}>
+                    <tr className="border-b">
+                      <td className={`${claseTd} font-medium`}>
+                        <button className="mr-1 text-gray-500 hover:text-blue-600" title="Ver productos" onClick={() => verProductos(v.id)}>{abierta ? '▲' : '▼'}</button>
+                        {v.folio}
+                      </td>
                       <td className={claseTd}>{fecha(v.fecha)}</td>
                       <td className={claseTd}>{fecha(v.fecha_vencimiento)}</td>
                       <td className={claseTd}>{dinero(v.total, s.moneda)}</td>
@@ -674,6 +701,30 @@ export function EstadoCuenta() {
                       <td className={claseTd}><span className={`rounded px-2 py-0.5 text-xs font-semibold ${est[1]}`}>{est[0]}</span></td>
                       <td className="px-4 py-2"><button className="rounded bg-blue-500 px-2 py-1 text-white hover:bg-blue-600" title="Recibo de la venta" onClick={async () => imprimir(await cargarDocumento('venta', v.id, cat.productoPorId), s.negocio, formato)}>🧾</button></td>
                     </tr>
+                    {abierta && (
+                      <tr className="border-b bg-gray-50">
+                        <td colSpan={8} className="px-6 py-3">
+                          {abierta === 'cargando' ? (
+                            <span className="text-sm text-gray-500">Cargando productos…</span>
+                          ) : (
+                            <table className="w-full text-sm">
+                              <thead><tr className="text-left text-xs uppercase text-gray-500"><th className="py-1">Producto</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th></tr></thead>
+                              <tbody>
+                                {abierta.items.map((it, i) => (
+                                  <tr key={i} className="border-t border-gray-200">
+                                    <td className="py-1">{it.descripcion}{it.marca ? ` · ${it.marca}` : ''}{Number(it.cantidad_devuelta) > 0 && <span className="ml-1 text-xs text-amber-700">(devuelto {it.cantidad_devuelta})</span>}</td>
+                                    <td>{it.cantidad}</td>
+                                    <td>{dinero(it.precio_final ?? it.precio_unitario, s.moneda)}</td>
+                                    <td>{dinero(it.subtotal, s.moneda)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   )
                 })}
                 {!ec.ventas.length && <tr><td colSpan={8} className="py-6 text-center text-gray-500">Sin ventas al crédito.</td></tr>}
@@ -731,5 +782,78 @@ export function EstadoCuenta() {
         </div>
       )}
     </Tarjeta>
+  )
+}
+
+
+// Saldo pendiente al cierre de cada uno de los últimos 6 meses (como el sistema anterior)
+function GraficaSaldo({ movimientos, moneda }) {
+  const ref = useRef(null)
+  const puntos = useMemo(() => {
+    const hoy = new Date()
+    return Array.from({ length: 6 }, (_, k) => {
+      const i = 5 - k
+      const ini = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1)
+      const fin = new Date(ini.getFullYear(), ini.getMonth() + 1, 0, 23, 59, 59)
+      const hasta = movimientos.filter((m) => new Date(m.fecha) <= fin)
+      const saldo = hasta.length ? hasta[hasta.length - 1].saldo : 0
+      const et = ini.toLocaleDateString('es-GT', { month: 'short' }).replace('.', '')
+      return { et: et.charAt(0).toUpperCase() + et.slice(1), saldo: Math.max(0, saldo) }
+    })
+  }, [movimientos])
+  useEffect(() => {
+    let grafica
+    let vivo = true
+    import('chart.js').then(({ Chart, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler }) => {
+      if (!vivo || !ref.current) return
+      Chart.register(LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler)
+      grafica = new Chart(ref.current, {
+        type: 'line',
+        data: {
+          labels: puntos.map((p) => p.et),
+          datasets: [{ label: 'Saldo pendiente', data: puntos.map((p) => p.saldo), borderColor: 'rgb(239, 68, 68)', backgroundColor: 'rgba(239, 68, 68, 0.1)', tension: 0.3, fill: true }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `Saldo: ${dinero(c.raw, moneda)}` } } },
+          scales: { y: { beginAtZero: true, ticks: { callback: (v) => dinero(v, moneda) } } },
+        },
+      })
+    })
+    return () => {
+      vivo = false
+      grafica?.destroy()
+    }
+  }, [puntos, moneda])
+  return (
+    <div className="h-56">
+      <canvas ref={ref} />
+    </div>
+  )
+}
+
+function ResumenActividad({ ec, moneda }) {
+  const ventas = ec.ventas.filter((v) => v.estado !== 'ANULADA')
+  const pendientes = ventas.filter((v) => Number(v.saldo_pendiente) > 0).length
+  const conPlazo = ventas.filter((v) => v.fecha_vencimiento).map((v) => Math.ceil((new Date(`${String(v.fecha_vencimiento).slice(0, 10)}T12:00:00`) - new Date(v.fecha)) / 86400000)).filter((d) => d > 0)
+  const promedio = conPlazo.length ? Math.round(conPlazo.reduce((a, d) => a + d, 0) / conPlazo.length) : 0
+  const pagado = ec.abonos.filter((a) => a.estado !== 'ANULADO').reduce((a, x) => a + Number(x.monto), 0)
+  const dato = (icono, color, titulo, valor) => (
+    <div className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50 p-4">
+      <div className={`flex h-10 w-10 items-center justify-center rounded-lg text-lg ${color}`}>{icono}</div>
+      <div>
+        <p className="text-xs font-bold text-gray-500">{titulo}</p>
+        <p className="text-xl font-bold">{valor}</p>
+      </div>
+    </div>
+  )
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      {dato('🕓', 'bg-orange-100', 'Ventas Pendientes', pendientes)}
+      {dato('🧺', 'bg-purple-100', 'Total Transacciones', ventas.length)}
+      {dato('📅', 'bg-blue-100', 'Promedio Días Crédito', `${promedio} días`)}
+      {dato('💵', 'bg-green-100', 'Total Pagado', dinero(pagado, moneda))}
+    </div>
   )
 }

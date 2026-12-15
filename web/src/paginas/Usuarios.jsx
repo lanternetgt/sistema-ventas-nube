@@ -134,6 +134,22 @@ function EditarUsuario({ datos, roles, onCerrar, onListo }) {
   )
 }
 
+// Permisos con los que nace cada rol en un negocio nuevo (mismas listas que crear_negocio en el servidor)
+const PERMISOS_BASE = {
+  Vendedor: ['ventas.ver', 'ventas.crear', 'cotizaciones.ver', 'cotizaciones.crear', 'cotizaciones.convertir',
+    'productos.ver', 'clientes.ver', 'clientes.editar', 'inventario.ver', 'credito.ver', 'envios.ver', 'envios.gestionar'],
+  Cajero: ['ventas.ver', 'ventas.crear', 'productos.ver', 'clientes.ver', 'clientes.editar', 'inventario.ver',
+    'credito.ver', 'credito.abonar', 'cotizaciones.ver', 'cotizaciones.convertir'],
+  Bodega: ['compras.ver', 'compras.crear', 'inventario.ver', 'inventario.ajustar', 'inventario.trasladar',
+    'productos.ver', 'productos.editar', 'proveedores.ver', 'proveedores.editar'],
+  Repartidor: ['envios.ver', 'envios.entregar'],
+}
+const SIN_GERENTE = ['usuarios.gestionar', 'config.editar', 'config.respaldo']
+function permisosBase(nombre, catalogo) {
+  if (nombre === 'Gerente') return catalogo.map((p) => p.clave).filter((c) => !SIN_GERENTE.includes(c))
+  return PERMISOS_BASE[nombre] || null
+}
+
 function EditarRol({ datos, onCerrar, onListo }) {
   const s = useSesion()
   const [catalogo, setCatalogo] = useState([])
@@ -144,6 +160,16 @@ function EditarRol({ datos, onCerrar, onListo }) {
   const porModulo = useMemo(() => catalogo.reduce((a, p) => ({ ...a, [p.modulo]: [...(a[p.modulo] || []), p] }), {}), [catalogo])
   if (!datos || !f) return null
   const alternar = (clave) => setF({ ...f, permisos: f.permisos.includes(clave) ? f.permisos.filter((x) => x !== clave) : [...f.permisos, clave] })
+  const alternarModulo = (ps, marcar) => {
+    const claves = ps.map((p) => p.clave)
+    setF({ ...f, permisos: marcar ? [...new Set([...f.permisos, ...claves])] : f.permisos.filter((x) => !claves.includes(x)) })
+  }
+  const base = permisosBase(f.nombre, catalogo)
+  const restablecer = () => {
+    if (!base) return
+    if (!window.confirm(`¿Restablecer los permisos de "${f.nombre}" a los valores iniciales? Los cambios se aplican al pulsar Guardar.`)) return
+    setF({ ...f, permisos: base.filter((c) => catalogo.some((p) => p.clave === c)) })
+  }
 
   const guardar = async () => {
     setError('')
@@ -178,8 +204,18 @@ function EditarRol({ datos, onCerrar, onListo }) {
         {f.nuevo && <Campo etiqueta="Nombre del rol"><Input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} autoFocus /></Campo>}
         <div className="grid max-h-[55vh] gap-3 overflow-y-auto sm:grid-cols-2">
           {Object.entries(porModulo).map(([m, ps]) => (
-            <fieldset key={m} className="rounded-lg border p-2">
-              <legend className="px-1 text-sm font-semibold text-gray-600">{m}</legend>
+            <fieldset key={m} className="rounded-lg border p-2" data-modulo={m}>
+              <legend className="px-1 text-sm font-semibold text-gray-600">
+                <label className="flex items-center gap-2" title="Marcar o desmarcar todo el módulo">
+                  <input
+                    type="checkbox"
+                    checked={ps.every((p) => f.permisos.includes(p.clave))}
+                    ref={(el) => { if (el) el.indeterminate = ps.some((p) => f.permisos.includes(p.clave)) && !ps.every((p) => f.permisos.includes(p.clave)) }}
+                    onChange={(e) => alternarModulo(ps, e.target.checked)}
+                  />
+                  {m}
+                </label>
+              </legend>
               {ps.map((p) => (
                 <label key={p.clave} className="flex items-start gap-2 py-0.5 text-sm">
                   <input type="checkbox" className="mt-1" checked={f.permisos.includes(p.clave)} onChange={() => alternar(p.clave)} /> {p.descripcion}
@@ -189,7 +225,11 @@ function EditarRol({ datos, onCerrar, onListo }) {
           ))}
         </div>
         <Aviso>{error}</Aviso>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {base && !f.nuevo && (
+            <Boton variante="secundario" className="mr-auto" onClick={restablecer} title="Volver a los permisos con los que se creó este rol">↺ Restablecer valores</Boton>
+          )}
+          <span className="text-xs text-gray-500">{f.permisos.length} de {catalogo.length} permisos</span>
           <Boton variante="secundario" onClick={onCerrar}>Cancelar</Boton>
           <Boton onClick={guardar} disabled={f.nuevo && !f.nombre.trim()}>Guardar</Boton>
         </div>
