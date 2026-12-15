@@ -21,7 +21,7 @@ sistema-ventas-nube/
 │   │   ├── 0006_marca.sql             logo, fondo, color y eslogan por negocio (solo superadmin)
 │   │   ├── 0007_permisos_tablas.sql   acceso a tablas para la API (proyectos nuevos de Supabase)
 │   │   └── 0008_credito_consultas.sql consultas de Cuentas Crédito, Pagos Crédito y Estado de Cuenta
-│   ├── INSTALAR_PARTE_1..3.sql ← instalación NUEVA completa (0001 a 0019) en 3 partes
+│   ├── INSTALAR_PARTE_1..3.sql ← instalación NUEVA completa (0001 a 0020) en 3 partes
 │   ├── INSTALAR_TODO.sql  ← lo mismo en un solo archivo (para psql; el SQL Editor puede rechazarlo por tamaño)
 │   ├── ACTUALIZAR_00xx.sql ← solo para una base YA instalada, una por una y en orden
 │   ├── functions/usuarios/  ← Edge Function: crear usuarios y cambiar contraseñas
@@ -36,7 +36,7 @@ sistema-ventas-nube/
 1. Supabase → **SQL Editor** → **New query**.
 2. Abre `supabase/INSTALAR_PARTE_1.sql`, copia **todo**, pégalo y presiona **Run**. Debe terminar en *Success*.
    Repite con `INSTALAR_PARTE_2.sql` y `INSTALAR_PARTE_3.sql`, en ese orden (cada una en una consulta nueva).
-   - Ya incluyen todas las actualizaciones (0001 a 0019): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
+   - Ya incluyen todas las actualizaciones (0001 a 0020): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
    - Crea tablas, reglas de seguridad, funciones y el depósito de imágenes `marcas` (Storage).
    - Ejecútalo una sola vez en el proyecto vacío. Si algo falla a la mitad, no queda nada instalado a medias.
 3. **Authentication → Sign In / Providers → Email**:

@@ -4,6 +4,7 @@ import { rpc, supabase, convertirError } from '../lib/supabase'
 import { enlaceNegocio } from '../lib/negocio'
 import { numero } from '../lib/formato'
 import { Aviso, Boton, Campo, Input, Tarjeta } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 const MODULOS = [
   ['credito', 'Ventas al crédito y abonos'],
@@ -148,7 +149,7 @@ function PlanesCuotas() {
   return (
     <Tarjeta titulo="Pago en cuotas">
       <p className="mb-2 text-sm text-gray-500">El recargo se suma al precio público al vender o cotizar en cuotas.</p>
-      <table className="mb-3 w-full text-sm">
+      <Tabla className="mb-3 w-full text-sm">
         <thead className="text-left text-xs uppercase text-gray-500"><tr><th>Cuotas</th><th>Recargo</th><th>Descripción</th><th>Activo</th></tr></thead>
         <tbody>
           {planes.map((p) => (
@@ -161,7 +162,7 @@ function PlanesCuotas() {
           ))}
           {!planes.length && <tr><td colSpan={4} className="py-3 text-center text-gray-400">Sin planes. Agrega uno abajo.</td></tr>}
         </tbody>
-      </table>
+      </Tabla>
       <div className="flex flex-wrap items-end gap-2">
         <Campo etiqueta="Cuotas" className="w-20"><Input inputMode="numeric" value={nuevo.cuotas} onChange={(e) => setNuevo({ ...nuevo, cuotas: e.target.value })} /></Campo>
         <Campo etiqueta="Recargo %" className="w-24"><Input inputMode="decimal" value={nuevo.recargo_pct} onChange={(e) => setNuevo({ ...nuevo, recargo_pct: e.target.value })} /></Campo>
@@ -228,11 +229,23 @@ function Respaldo() {
       setEstado(e.message)
     }
   }
+  // El superadmin decide si este negocio puede descargar respaldos (se verifica también en el servidor)
+  if (!s.negocio?.respaldo_habilitado) {
+    return (
+      <Tarjeta titulo="Respaldo">
+        <p className="text-sm text-gray-600">
+          🔒 La descarga de respaldos está <b>desactivada</b> para este negocio, para proteger la información. Si necesitas un respaldo, solicítalo al
+          administrador de la plataforma.
+        </p>
+      </Tarjeta>
+    )
+  }
   return (
     <Tarjeta titulo="Respaldo">
       <p className="mb-3 text-sm text-gray-600">Descarga todos los datos de este negocio (y solo de este negocio) en un archivo. Guárdalo en un lugar seguro.</p>
       <Boton onClick={descargar}>⬇️ Descargar respaldo</Boton>
       {estado && <p className="mt-2 text-sm text-gray-600">{estado}</p>}
+      <p className="mt-3 text-xs text-gray-400">Cada descarga queda registrada. Máximo 3 respaldos por hora.</p>
     </Tarjeta>
   )
 }

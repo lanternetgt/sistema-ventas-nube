@@ -3,6 +3,7 @@ import { useSesion } from '../lib/sesion'
 import { supabase, convertirError } from '../lib/supabase'
 import { normalizarUsuario } from '../lib/negocio'
 import { Aviso, Boton, Campo, Input, Modal, Select, Tarjeta } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 // Crear usuarios y cambiar contraseñas requiere la llave de servicio → Edge Function "usuarios"
 export async function funcionUsuarios(body) {
@@ -35,7 +36,7 @@ export default function Usuarios() {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Tarjeta titulo="Usuarios" className="lg:col-span-2" acciones={<Boton onClick={() => setEditar({ nuevo: true, usuario: '', nombre: '', password: '', rol_id: roles.find((r) => r.nombre === 'Vendedor')?.id || '', sucursal_id: s.sucursalId, todas_sucursales: false, activo: true })}>+ Nuevo usuario</Boton>}>
-        <table className="w-full text-sm">
+        <Tabla className="w-full text-sm">
           <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="py-2">Usuario</th><th>Nombre</th><th>Rol</th><th>Sucursal</th><th>Estado</th><th /></tr></thead>
           <tbody>
             {usuarios.map((u) => (
@@ -49,7 +50,7 @@ export default function Usuarios() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Tabla>
       </Tarjeta>
       <Tarjeta titulo="Roles y permisos" acciones={<Boton variante="secundario" onClick={() => setRolEditar({ nuevo: true, nombre: '', permisos: [] })}>+ Rol</Boton>}>
         <ul className="space-y-1 text-sm">

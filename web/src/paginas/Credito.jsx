@@ -10,6 +10,7 @@ import { cargarDocumento } from '../lib/documentos'
 import { SelectorFormato } from './Ventas'
 import Autocompletar, { Resaltar } from '../componentes/Autocompletar'
 import { Aviso, Boton, Campo, Cargando, Input, Modal, Select, Seccion, Tarjeta, claseTd, claseTh } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 // ---------------------------------------------------------------------------
 // Utilidades comunes
@@ -144,7 +145,7 @@ export function CuentasCredito() {
       >
         <Aviso>{error}</Aviso>
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full">
+          <Tabla className="w-full">
             <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="px-6 py-3 text-left font-medium">Cliente</th>
@@ -200,7 +201,7 @@ export function CuentasCredito() {
                 <tr><td colSpan={6} className="py-8 text-center text-gray-500">No hay cuentas de crédito{q ? ' que coincidan' : ''}.</td></tr>
               )}
             </tbody>
-          </table>
+          </Tabla>
         </div>
       </Tarjeta>
       <EditarCuenta datos={editar} onCerrar={() => setEditar(null)} onListo={() => { setEditar(null); cargar() }} />
@@ -372,7 +373,7 @@ export function PagosCredito() {
 
       <Tarjeta titulo="Últimos pagos registrados">
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <Tabla className="w-full">
             <thead className="bg-gray-100">
               <tr>
                 <th className={claseTh}>Pago</th><th className={claseTh}>Fecha</th><th className={claseTh}>Cliente</th>
@@ -398,7 +399,7 @@ export function PagosCredito() {
               ))}
               {!recientes.length && <tr><td colSpan={7} className="py-6 text-center text-gray-500">Aún no hay pagos registrados.</td></tr>}
             </tbody>
-          </table>
+          </Tabla>
         </div>
         <p className="mt-3 text-sm text-gray-600">
           Total de últimos {recientes.length} pagos: <b>{dinero(recientes.filter((a) => a.estado !== 'ANULADO').reduce((x, a) => x + Number(a.monto), 0), s.moneda)}</b>
@@ -483,7 +484,7 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
           {!ec ? <Cargando /> : !pendientes.length ? (
             <p className="py-6 text-center text-gray-500">Este cliente no tiene ventas pendientes de pago.</p>
           ) : (
-            <table className="w-full bg-white">
+            <Tabla className="w-full bg-white">
               <thead><tr>
                 {modo === 'especifico' && <th className={claseTh}></th>}
                 <th className={claseTh}>Venta</th><th className={claseTh}>Fecha</th><th className={claseTh}>Vence</th><th className={claseTh}>Total</th><th className={claseTh}>Saldo</th>
@@ -502,7 +503,7 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Tabla>
           )}
         </div>
 
@@ -656,7 +657,7 @@ export function EstadoCuenta() {
 
         <Seccion titulo="Ventas al crédito">
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <Tabla className="w-full">
               <thead className="bg-gray-100"><tr>
                 <th className={claseTh}>Venta</th><th className={claseTh}>Fecha</th><th className={claseTh}>Vence</th><th className={claseTh}>Total</th>
                 <th className={claseTh}>Abonado</th><th className={claseTh}>Saldo</th><th className={claseTh}>Estado</th><th className={claseTh}></th>
@@ -679,13 +680,13 @@ export function EstadoCuenta() {
                 })}
                 {!ec.ventas.length && <tr><td colSpan={8} className="py-6 text-center text-gray-500">Sin ventas al crédito.</td></tr>}
               </tbody>
-            </table>
+            </Tabla>
           </div>
         </Seccion>
 
         <Seccion titulo="Historial de Pagos">
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <Tabla className="w-full">
               <thead className="bg-gray-100"><tr>
                 <th className={claseTh}>Pago</th><th className={claseTh}>Fecha</th><th className={claseTh}>Monto</th><th className={claseTh}>Forma</th>
                 <th className={claseTh}>Aplicado a</th><th className={claseTh}>Recibió</th><th className={claseTh}></th>
@@ -704,7 +705,7 @@ export function EstadoCuenta() {
                 ))}
                 {!ec.abonos.length && <tr><td colSpan={7} className="py-6 text-center text-gray-500">Sin pagos registrados.</td></tr>}
               </tbody>
-            </table>
+            </Tabla>
           </div>
         </Seccion>
       </Tarjeta>

@@ -8,6 +8,7 @@ import { comprimirFoto, tamano } from '../lib/imagenes'
 import Camara from '../componentes/Camara'
 import { SelectorFormato } from './Ventas'
 import { Aviso, Boton, Campo, InputFecha, Cargando, Input, Modal, Select, Tarjeta, claseTd, claseTh } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 const ESTADOS = {
   PENDIENTE: { texto: 'Pendiente', icono: '🟡', clase: 'bg-yellow-100 text-yellow-800' },
@@ -184,7 +185,7 @@ function TablaProductos({ items, moneda, costo }) {
   const sub = items.reduce((a, x) => a + Number(x.subtotal), 0)
   return (
     <div className="overflow-x-auto rounded-xl border">
-      <table className="w-full min-w-[300px]">
+      <Tabla className="w-full min-w-[300px]">
         <thead className="bg-gray-100">
           <tr>
             <th className={claseTh}>Producto</th>
@@ -216,7 +217,7 @@ function TablaProductos({ items, moneda, costo }) {
             <td className={`${claseTd} font-bold text-green-700`}>{dinero(sub + Number(costo || 0), moneda)}</td>
           </tr>
         </tbody>
-      </table>
+      </Tabla>
     </div>
   )
 }
@@ -563,7 +564,7 @@ function NuevoEnvio({ formato, setFormato }) {
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <Tabla className="w-full">
               <thead className="bg-gray-100">
                 <tr>
                   {['Estado', 'Entregado en Mostrador', 'Seleccionar para Envío', 'Producto', 'Cantidad Vendida', 'Cantidad Disponible', 'Cantidad a Enviar', 'Precio', 'Total'].map((t) => (
@@ -621,7 +622,7 @@ function NuevoEnvio({ formato, setFormato }) {
                   )
                 })}
               </tbody>
-            </table>
+            </Tabla>
           </div>
           <div className="mt-4 rounded-lg bg-blue-50 p-4">
             <div className="font-medium text-blue-800">Productos seleccionados para envío: {elegidos.length} de {seleccionables.length + elegidos.filter((l) => !seleccionables.includes(l)).length}</div>
@@ -741,7 +742,7 @@ function HistorialEnvios({ formato, setFormato, puedeCancelar, recarga = 0, titu
         <div className="py-8 text-center text-gray-500">No hay envíos registrados</div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <Tabla className="w-full">
             <thead className="bg-gray-100">
               <tr>
                 {['ID Envío', 'Venta', 'Cliente', 'Estado', 'Hora Salida', 'Hora Entrega', 'Vehículo', 'Costo', 'Creación', 'Acciones'].map((t) => (
@@ -799,7 +800,7 @@ function HistorialEnvios({ formato, setFormato, puedeCancelar, recarga = 0, titu
                             </div>
                           </div>
                           <h5 className="mb-2 font-semibold text-gray-700">Productos:</h5>
-                          <table className="w-full text-sm">
+                          <Tabla className="w-full text-sm">
                             <thead className="bg-gray-100">
                               <tr>
                                 <th className="px-2 py-1 text-left">Producto</th>
@@ -829,7 +830,7 @@ function HistorialEnvios({ formato, setFormato, puedeCancelar, recarga = 0, titu
                                 </tr>
                               ))}
                             </tbody>
-                          </table>
+                          </Tabla>
                           <div className="mt-2 text-right text-sm font-bold text-green-700">Total del envío: {dinero(e.total, s.moneda)}</div>
                         </div>
                       </td>
@@ -838,7 +839,7 @@ function HistorialEnvios({ formato, setFormato, puedeCancelar, recarga = 0, titu
                 </Fragment>
               ))}
             </tbody>
-          </table>
+          </Tabla>
         </div>
       )}
       <div className="mt-3 flex justify-end"><SelectorFormato formato={formato} setFormato={setFormato} /></div>

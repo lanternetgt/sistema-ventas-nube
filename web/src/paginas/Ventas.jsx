@@ -11,6 +11,7 @@ import ClienteVenta, { clienteVacio } from '../componentes/BuscadorCliente'
 import { useAutorizacion } from '../componentes/Autorizacion'
 import { borrarBorrador, guardarBorrador, leerBorrador, ponerGuardia } from '../lib/salida'
 import { Aviso, Boton, Campo, InputFecha, Input, Modal, Panel, Seccion, Select, Tarjeta, claseTd, claseTh } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 const METODOS = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'DEPÓSITO', 'CHEQUE']
 const hoyISO = () => new Date().toLocaleDateString('en-CA')
@@ -317,7 +318,7 @@ export default function Ventas({ modo = 'venta' }) {
           ) : (
             <>
               <div className="mb-4 overflow-x-auto">
-                <table className="w-full">
+                <Tabla className="w-full">
                   <thead className="bg-white">
                     <tr>
                       <th className={claseTh}>Producto</th>
@@ -350,7 +351,7 @@ export default function Ventas({ modo = 'venta' }) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Tabla>
               </div>
               <div className="rounded-lg border-t bg-white p-4 text-right">
                 {recargoPct > 0 && (
@@ -639,7 +640,7 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
       {error && !accion && <div className="mb-3"><Aviso>{error}</Aviso></div>}
       {ok && <div className="mb-3"><Aviso tipo="ok">{ok}</Aviso></div>}
       <div className="overflow-x-auto">
-        <table className="w-full">
+        <Tabla className="w-full">
           <thead className="bg-gray-100">
             <tr>
               <th className={claseTh}>{esCot ? 'No.' : 'ID Venta'}</th>
@@ -715,7 +716,7 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
               </tr>
             )}
           </tbody>
-        </table>
+        </Tabla>
       </div>
 
       <ModalRecibo doc={recibo} onCerrar={() => setRecibo(null)} formato={formato} setFormato={setFormato} />
@@ -880,7 +881,7 @@ function DetalleDocumento({ id, esCot, onCerrar, autorizacion, onReimprimir, onE
           {!esCot && doc.origen_cotizacion && <Aviso tipo="info">📄 Esta venta se generó desde la cotización <strong>{doc.origen_cotizacion}</strong>.</Aviso>}
 
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full bg-white">
+            <Tabla className="w-full bg-white">
               <thead className="bg-gray-200">
                 <tr>
                   <th className="px-4 py-2 text-left text-sm font-medium text-gray-600">Código</th>
@@ -945,7 +946,7 @@ function DetalleDocumento({ id, esCot, onCerrar, autorizacion, onReimprimir, onE
                   </tr>
                 )}
               </tfoot>
-            </table>
+            </Tabla>
           </div>
 
           {devolver && (

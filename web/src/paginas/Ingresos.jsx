@@ -7,6 +7,7 @@ import { cantidad as fmtCant, dinero, fechaHora, numero, redondear } from '../li
 import BuscadorProducto from '../componentes/BuscadorProducto'
 import Autocompletar, { Resaltar } from '../componentes/Autocompletar'
 import { Aviso, Boton, Campo, InputFecha, Input, Modal, Panel, Seccion, Tarjeta, claseTd, claseTh } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 const hoyISO = () => new Date().toLocaleDateString('en-CA')
 const tempVacio = () => ({ producto: null, nuevoNombre: '', marca: '', barras: '', cantidad: '', costo: '', precio: '' })
@@ -202,7 +203,7 @@ export default function Ingresos() {
               ) : (
                 <>
                   <div className="mb-4 overflow-x-auto">
-                    <table className="w-full">
+                    <Tabla className="w-full">
                       <thead className="bg-white">
                         <tr>
                           <th className={claseTh}>Producto</th>
@@ -233,7 +234,7 @@ export default function Ingresos() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </Tabla>
                   </div>
                   <div className="rounded-lg border-t bg-white p-4 text-right">
                     <span className="text-lg font-bold">Total: {dinero(total, s.moneda)}</span>
@@ -342,7 +343,7 @@ function Historial({ recarga, onCambio }) {
         <p className="mt-3 text-sm text-gray-600">Mostrando {visibles.length} lotes</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full">
+        <Tabla className="w-full">
           <thead className="bg-gray-100">
             <tr>
               <th className={claseTh}>ID Lote</th>
@@ -392,7 +393,7 @@ function Historial({ recarga, onCambio }) {
             ))}
             {!visibles.length && <tr><td colSpan={7} className="py-6 text-center text-gray-500">No hay ingresos en este rango de fechas</td></tr>}
           </tbody>
-        </table>
+        </Tabla>
       </div>
       <AnularIngreso fila={anular} onCerrar={() => setAnular(null)} onListo={() => { setAnular(null); onCambio() }} />
     </Seccion>

@@ -5,6 +5,7 @@ import { rpc } from '../lib/supabase'
 import { buscar } from '../lib/busqueda'
 import { cantidad as fmtCant, dinero, fecha, fechaHora, numero } from '../lib/formato'
 import { Aviso, Boton, Campo, Input, Modal, Select, Tarjeta } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 const TIPOS = {
   INICIAL: 'Inventario inicial', COMPRA: 'Ingreso', ANULA_COMPRA: 'Anulación de ingreso', VENTA: 'Venta',
@@ -50,6 +51,7 @@ export default function Inventario() {
   const [errorCostos, setErrorCostos] = useState('')
   const [abiertos, setAbiertos] = useState(() => new Set())
   const [limite, setLimite] = useState(POR_PAGINA)
+  const [ordenado, setOrdenado] = useState(false) // con orden por columna se muestran todos, para ordenar la lista completa
   const [kardex, setKardex] = useState(null)
   const [ajuste, setAjuste] = useState(null)
   const [traslado, setTraslado] = useState(null)
@@ -143,7 +145,7 @@ export default function Inventario() {
 
         {filas.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <Tabla className="w-full" alOrdenar={(c, dir) => setOrdenado(dir !== 0)}>
               <thead className="bg-gray-100">
                 <tr>
                   <th className="px-4 py-3 text-left">Código</th>
@@ -159,7 +161,7 @@ export default function Inventario() {
                 </tr>
               </thead>
               <tbody>
-                {filas.slice(0, limite).map((p) => (
+                {(ordenado ? filas : filas.slice(0, limite)).map((p) => (
                   <Fragment key={p.id}>
                     <tr className={`border-b transition hover:bg-gray-50 ${p.bajo ? 'border-l-4 border-l-red-400 bg-red-100/70 hover:!bg-red-100' : ''}`}>
                       <td className="px-4 py-3 font-medium">{p.codigo}</td>
@@ -204,8 +206,8 @@ export default function Inventario() {
                   </Fragment>
                 ))}
               </tbody>
-            </table>
-            {filas.length > limite && (
+            </Tabla>
+            {!ordenado && filas.length > limite && (
               <div className="mt-4 text-center">
                 <Boton variante="secundario" onClick={() => setLimite(limite + POR_PAGINA)}>
                   Mostrar más ({filas.length - limite} restantes)
@@ -344,7 +346,7 @@ function Lotes({ producto, verCostos }) {
       ) : lotes.length === 0 ? (
         <p className="mt-2 text-sm text-gray-500">Sin stock disponible en este producto</p>
       ) : (
-        <table className="w-full rounded-lg border border-gray-300 bg-white">
+        <Tabla className="w-full rounded-lg border border-gray-300 bg-white">
           <thead className="bg-gray-200">
             <tr>
               <th className="px-4 py-2 text-left text-sm">Fecha</th>
@@ -371,7 +373,7 @@ function Lotes({ producto, verCostos }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Tabla>
       )}
       <p className="mt-2 text-xs text-gray-400">Se asume que sale primero lo que entró primero (PEPS), igual que en el sistema anterior.</p>
     </div>
@@ -438,7 +440,7 @@ function Kardex({ producto, onCerrar }) {
         <p className="text-gray-500">Cargando…</p>
       ) : (
         <div className="max-h-[60vh] overflow-y-auto">
-          <table className="w-full text-sm">
+          <Tabla className="w-full text-sm">
             <thead className="sticky top-0 bg-white text-left text-xs uppercase text-gray-500">
               <tr>
                 <th className="py-2">Fecha</th>
@@ -463,7 +465,7 @@ function Kardex({ producto, onCerrar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Tabla>
         </div>
       )}
     </Modal>

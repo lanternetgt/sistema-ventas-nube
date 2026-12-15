@@ -5,6 +5,7 @@ import { rpc } from '../lib/supabase'
 import { dinero, fechaHora, cantidad as fmtCant } from '../lib/formato'
 import { dma, hoyISO, inicioDia, sumarDias } from '../lib/fechas'
 import { Aviso, Boton, Campo, InputFecha, Cargando, Input, Modal, Select, Tarjeta, claseTd, claseTh } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 Chart.register(BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale, Legend, Tooltip, Filler)
 
@@ -274,7 +275,7 @@ export default function Reportes() {
             <div className="mb-8">
               <h3 className="mb-4 text-lg font-semibold">Ventas del Período (por Orden)</h3>
               <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full">
+                <Tabla className="w-full">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className={claseTh}>Orden</th>
@@ -316,7 +317,7 @@ export default function Reportes() {
                       <td className={`${claseTd} text-right text-green-700`}>{dinero(ventas.reduce((a, v) => a + Number(v.total) - Number(v.costo), 0), m)}</td>
                     </tr>
                   </tfoot>
-                </table>
+                </Tabla>
               </div>
             </div>
           )}
@@ -325,7 +326,7 @@ export default function Reportes() {
             <div className="mb-8 rounded-lg border border-green-200 bg-green-50 p-4">
               <h3 className="mb-3 text-lg font-semibold text-green-800">💰 Pagos de crédito recibidos en el período</h3>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <Tabla className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-green-900">
                       <th className="px-2 py-1">Recibo</th>
@@ -350,7 +351,7 @@ export default function Reportes() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Tabla>
               </div>
             </div>
           )}
@@ -424,7 +425,7 @@ function DetalleVenta({ venta, moneda }) {
         {!items ? (
           <span className="text-sm text-gray-500">Cargando…</span>
         ) : (
-          <table className="w-full text-sm">
+          <Tabla className="w-full text-sm">
             <thead>
               <tr className="text-left text-gray-600">
                 <th className="py-1">Producto</th>
@@ -451,7 +452,7 @@ function DetalleVenta({ venta, moneda }) {
                 )
               })}
             </tbody>
-          </table>
+          </Tabla>
         )}
       </td>
     </tr>

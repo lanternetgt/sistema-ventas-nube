@@ -6,6 +6,8 @@ import { funcionUsuarios } from './Usuarios'
 import { Aviso, Boton, Campo, Input, Modal, Tarjeta } from '../componentes/ui'
 import { Fondo } from '../componentes/Layout'
 import { prepararImagen } from '../lib/imagenes'
+import Tabla from '../componentes/Tabla'
+import { fechaHora } from '../lib/formato'
 
 // Panel del dueño de la plataforma: alta de negocios y su primer administrador.
 export default function Plataforma() {
@@ -54,7 +56,8 @@ function Panel() {
   const [marca, setMarca] = useState(null)
   const [nuevoAdmin, setNuevoAdmin] = useState(null)
   const [errorLista, setErrorLista] = useState('')
-  const cargar = () =>
+  const [respaldos, setRespaldos] = useState({}) // negocio_id → { ultimo, total }
+  const cargar = () => {
     supabase
       .from('negocios')
       .select('*')
@@ -63,6 +66,8 @@ function Panel() {
         setNegocios(data || [])
         setErrorLista(error ? `No se pudo leer la lista de negocios: ${error.message}` : '')
       })
+    supabase.rpc('ultimos_respaldos').then(({ data }) => setRespaldos(Object.fromEntries((data || []).map((r) => [r.negocio_id, r]))))
+  }
   useEffect(() => { cargar() }, [])
   const c = (k) => (e) => setF({ ...f, [k]: e.target.value })
 
@@ -93,6 +98,11 @@ function Panel() {
     await supabase.from('negocios').update({ activo: !n.activo }).eq('id', n.id)
     cargar()
   }
+  const alternarRespaldo = async (n) => {
+    const { error } = await supabase.from('negocios').update({ respaldo_habilitado: !n.respaldo_habilitado }).eq('id', n.id)
+    if (error) setErrorLista(`No se pudo cambiar el respaldo: ${error.message}`)
+    cargar()
+  }
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
@@ -119,8 +129,8 @@ function Panel() {
       </Tarjeta>
       <Tarjeta titulo="Negocios" acciones={<Boton variante="secundario" onClick={cargar}>↻ Actualizar</Boton>}>
         {errorLista && <div className="mb-3"><Aviso>{errorLista}</Aviso></div>}
-        <table className="w-full text-sm">
-          <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="px-2 py-2">Logo</th><th className="py-2">Código</th><th>Nombre</th><th>Imagen</th><th>Usuarios</th><th>Enlace</th><th>Estado</th></tr></thead>
+        <Tabla className="w-full text-sm">
+          <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="px-2 py-2">Logo</th><th className="py-2">Código</th><th>Nombre</th><th>Imagen</th><th>Usuarios</th><th>Enlace</th><th>Respaldo</th><th>Estado</th></tr></thead>
           <tbody>
             {negocios.map((n) => (
               <tr key={n.id} className="border-t">
@@ -130,14 +140,28 @@ function Panel() {
                 <td><Boton variante="texto" onClick={() => setMarca(n)}>🎨 Logo y fondo</Boton></td>
                 <td><Boton variante="texto" onClick={() => setNuevoAdmin(n)}>👤 Crear administrador</Boton></td>
                 <td><Boton variante="texto" onClick={() => navigator.clipboard.writeText(enlaceNegocio(n.codigo))}>Copiar enlace</Boton></td>
+                <td>
+                  <Boton
+                    variante="texto"
+                    onClick={() => alternarRespaldo(n)}
+                    title={n.respaldo_habilitado ? 'Clic para bloquear la descarga de respaldos' : 'Clic para permitir la descarga de respaldos'}
+                  >
+                    {n.respaldo_habilitado ? '✅ Permitido' : '🔒 Bloqueado'}
+                  </Boton>
+                  {respaldos[n.id] && (
+                    <div className="text-xs text-gray-400" title={`${respaldos[n.id].total} descarga(s) en total`}>
+                      último: {fechaHora(respaldos[n.id].ultimo)}
+                    </div>
+                  )}
+                </td>
                 <td><Boton variante="texto" onClick={() => alternar(n)}>{n.activo ? 'Activo' : 'Inactivo'}</Boton></td>
               </tr>
             ))}
             {!negocios.length && !errorLista && (
-              <tr><td colSpan={7} className="py-6 text-center text-gray-500">Todavía no hay negocios registrados.</td></tr>
+              <tr><td colSpan={8} className="py-6 text-center text-gray-500">Todavía no hay negocios registrados.</td></tr>
             )}
           </tbody>
-        </table>
+        </Tabla>
       </Tarjeta>
       <CrearAdmin negocio={nuevoAdmin} onCerrar={() => setNuevoAdmin(null)} />
       <EditarMarca negocio={marca} onCerrar={() => setMarca(null)} onListo={() => { setMarca(null); cargar() }} />

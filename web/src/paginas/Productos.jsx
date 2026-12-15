@@ -5,6 +5,7 @@ import { rpc, supabase, convertirError } from '../lib/supabase'
 import { buscar } from '../lib/busqueda'
 import { dinero, fechaHora, numero } from '../lib/formato'
 import { Aviso, Boton, Campo, Input, Modal, Select, Tarjeta } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 export default function Productos() {
   const s = useSesion()
@@ -13,12 +14,14 @@ export default function Productos() {
   const [verInactivos, setVerInactivos] = useState(false)
   const [editar, setEditar] = useState(null)
   const [masivo, setMasivo] = useState(false)
+  const [todos, setTodos] = useState(false) // al ordenar por columna se muestran todos
 
   const filas = useMemo(() => {
     const base = verInactivos ? cat.productos : cat.productosActivos
     if (q.trim()) return buscar(base, q, (p) => p._texto, { limite: 200, exactos: (p) => [p.codigo, p.codigo_barras], nombre: (p) => p.nombre })
-    return [...base].sort((a, b) => a.nombre.localeCompare(b.nombre)).slice(0, 300)
-  }, [cat.productos, cat.productosActivos, q, verInactivos])
+    const orden = [...base].sort((a, b) => a.nombre.localeCompare(b.nombre))
+    return todos ? orden : orden.slice(0, 300)
+  }, [cat.productos, cat.productosActivos, q, verInactivos, todos])
 
   return (
     <div className="space-y-4">
@@ -41,7 +44,7 @@ export default function Productos() {
           <span className="text-sm text-gray-500">{cat.productosActivos.length} productos activos</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <Tabla className="w-full text-sm" alOrdenar={(c, dir) => setTodos(dir !== 0)}>
             <thead className="bg-gray-100 text-left text-sm text-gray-600">
               <tr>
                 <th className="py-2">Código</th>
@@ -68,7 +71,7 @@ export default function Productos() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Tabla>
         </div>
       </Tarjeta>
       <EditarProducto datos={editar} onCerrar={() => setEditar(null)} onListo={() => { setEditar(null); cat.sincronizar() }} />
@@ -199,10 +202,10 @@ function CambioMasivo({ abierto, onCerrar, onListo }) {
         <Aviso>{error}</Aviso>
         {vista && (
           <div className="max-h-72 overflow-y-auto rounded border">
-            <table className="w-full text-sm">
+            <Tabla className="w-full text-sm">
               <thead className="sticky top-0 bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="p-2">Producto</th><th className="text-right">Actual</th><th className="p-2 text-right">Nuevo</th></tr></thead>
               <tbody>{vista.map((v) => <tr key={v.producto_id} className="border-t"><td className="p-2">{v.nombre}</td><td className="text-right">{dinero(v.precio_actual, s.moneda)}</td><td className="p-2 text-right font-semibold">{dinero(v.precio_nuevo, s.moneda)}</td></tr>)}</tbody>
-            </table>
+            </Tabla>
           </div>
         )}
         <div className="flex justify-end gap-2">

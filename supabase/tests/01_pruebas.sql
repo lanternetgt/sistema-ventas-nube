@@ -268,6 +268,11 @@ end $$;
 reset role;
 
 -- -------------------------------------------------- 13. aislamiento entre negocios (RLS)
+-- (el superadmin permite el respaldo del negocio B para poder revisar que no trae datos de A)
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');
+set role authenticated;
+update public.negocios set respaldo_habilitado = true where codigo = 'tienda-b';
+reset role;
 select pg_temp.como('00000000-0000-0000-0000-0000000000b1');
 set role authenticated;
 do $$ begin
@@ -512,6 +517,57 @@ begin
   assert (select cantidad_mostrador from public.venta_para_envio(v_id) where venta_detalle_id = d1) = 4;
   assert (select lineas_completas from public.ventas_para_envio(now() - interval '1 day', now() + interval '1 day') where venta_id = v_id) = 2;
   raise notice 'OK 22  mostrador: no suma al total del envío y deja la línea sin pendiente';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 23. respaldo controlado por el superadmin
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v_neg uuid := public.mi_negocio();
+begin
+  -- desactivado por defecto
+  begin
+    perform public.exportar_negocio();
+    raise exception 'debía negarse con el respaldo desactivado';
+  exception when insufficient_privilege then null;
+  end;
+  -- el admin del negocio no puede activárselo a sí mismo (ni por la API directa)
+  update public.negocios set respaldo_habilitado = true where id = v_neg;
+  assert not (select respaldo_habilitado from public.negocios where id = v_neg), 'el negocio se activó el respaldo solo';
+end $$;
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');  -- superadmin
+set role authenticated;
+do $$ begin
+  update public.negocios set respaldo_habilitado = true where codigo = 'ferre-a';
+  assert (select respaldo_habilitado from public.negocios where codigo = 'ferre-a'), 'el superadmin no pudo activar el respaldo';
+end $$;
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare i int;
+begin
+  for i in 1..3 loop
+    assert (public.exportar_negocio()) ? 'ventas', 'el respaldo debía generarse';
+  end loop;
+  begin
+    perform public.exportar_negocio();
+    raise exception 'debía negarse el 4.º respaldo en la misma hora';
+  exception when insufficient_privilege then null;
+  end;
+  raise notice 'OK 23  respaldo: bloqueado por defecto, solo el superadmin lo activa, máx. 3 por hora';
+end $$;
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');
+set role authenticated;
+do $$ begin
+  assert (select total from public.ultimos_respaldos()
+           where negocio_id = (select id from public.negocios where codigo = 'ferre-a')) = 3, 'conteo de respaldos';
 end $$;
 reset role;
 

@@ -6,6 +6,7 @@ import { dinero, numero } from '../lib/formato'
 import { dma, hoyISO, inicioMes } from '../lib/fechas'
 import Autocompletar, { Resaltar } from '../componentes/Autocompletar'
 import { Aviso, Boton, Campo, InputFecha, Cargando, Input, Modal, Select, Tarjeta, claseTd, claseTh } from '../componentes/ui'
+import Tabla from '../componentes/Tabla'
 
 const METODOS = [['EFECTIVO', 'Efectivo'], ['TRANSFERENCIA', 'Transferencia'], ['CHEQUE', 'Cheque'], ['TARJETA', 'Tarjeta'], ['DEPOSITO', 'Depósito'], ['OTRO', 'Otro']]
 const PERIODOS = [['UNICO', 'Único'], ['MENSUAL', 'Mensual'], ['TRIMESTRAL', 'Trimestral'], ['ANUAL', 'Anual']]
@@ -337,7 +338,7 @@ function Lista({ gastos, onCambio, puedeEditar, desde, hasta }) {
       </div>
       <Aviso>{error}</Aviso>
       <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full">
+        <Tabla className="w-full">
           <thead className="bg-gray-50">
             <tr>
               {['Folio', 'Fecha', 'Categoría', 'Descripción', 'Método', 'Proveedor', 'Monto', ''].map((t, i) => <th key={i} className={`${claseTh} ${t === 'Monto' ? 'text-right' : ''}`}>{t}</th>)}
@@ -369,7 +370,7 @@ function Lista({ gastos, onCambio, puedeEditar, desde, hasta }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Tabla>
       </div>
       <Modal abierto={Boolean(anular)} titulo={`Anular gasto ${anular?.folio || ''}`} onCerrar={() => setAnular(null)}>
         <div className="space-y-4">
@@ -447,7 +448,7 @@ function Estadisticas({ desde, hasta }) {
         </div>
         <div>
           <h3 className="mb-3 text-lg font-semibold">Por Tipo</h3>
-          <table className="w-full text-sm">
+          <Tabla className="w-full text-sm">
             <tbody className="divide-y">
               {r.por_tipo.map((t) => (
                 <tr key={t.tipo}>
@@ -457,7 +458,7 @@ function Estadisticas({ desde, hasta }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Tabla>
           <p className="mt-4 text-xs text-gray-500">Las compras de mercadería se toman de Ingresos (compras registradas en el período).</p>
         </div>
       </div>
