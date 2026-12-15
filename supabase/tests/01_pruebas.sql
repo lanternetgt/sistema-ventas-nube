@@ -1,0 +1,518 @@
+-- Pruebas funcionales (PostgreSQL local con 00_simular_supabase.sql).
+-- Cada bloque imprime OK o lanza error. Ejecutar como superusuario.
+\set ON_ERROR_STOP 1
+set client_min_messages = notice;
+
+-- Usuarios de Auth simulados (contraseña "clave123" para todos)
+insert into auth.users (id, email, encrypted_password) values
+ ('00000000-0000-0000-0000-0000000000ff', 'super@plataforma', extensions.crypt('clave123', extensions.gen_salt('bf'))),
+ ('00000000-0000-0000-0000-0000000000a1', 'admin@ferre-a.pos.local', extensions.crypt('clave123', extensions.gen_salt('bf'))),
+ ('00000000-0000-0000-0000-0000000000a2', 'vende@ferre-a.pos.local', extensions.crypt('clave123', extensions.gen_salt('bf'))),
+ ('00000000-0000-0000-0000-0000000000a3', 'gerente@ferre-a.pos.local', extensions.crypt('clave123', extensions.gen_salt('bf'))),
+ ('00000000-0000-0000-0000-0000000000b1', 'admin@tienda-b.pos.local', extensions.crypt('clave123', extensions.gen_salt('bf')));
+insert into public.superadmins (user_id, nombre) values ('00000000-0000-0000-0000-0000000000ff', 'Wilver');
+
+create or replace function pg_temp.como(p_user text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', p_user, false);
+end $$;
+
+-- ---------------------------------------------------------------- negocios
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');
+set role authenticated;
+select public.crear_negocio('{"codigo":"ferre-a","nombre":"Ferretería A","sucursal":"Central"}') \gset neg_a_
+select public.crear_negocio('{"codigo":"tienda-b","nombre":"Tienda B"}') \gset neg_b_
+reset role;
+
+-- Usuarios del negocio (lo que hace la Edge Function)
+insert into public.usuarios (id, negocio_id, usuario, nombre, rol_id, sucursal_id)
+select '00000000-0000-0000-0000-0000000000a1', n.id, 'admin', 'Admin A',
+       (select id from roles where negocio_id = n.id and nombre = 'Administrador'),
+       (select id from sucursales where negocio_id = n.id) from negocios n where codigo = 'ferre-a';
+insert into public.usuarios (id, negocio_id, usuario, nombre, rol_id, sucursal_id)
+select '00000000-0000-0000-0000-0000000000a2', n.id, 'vende', 'Vendedor A',
+       (select id from roles where negocio_id = n.id and nombre = 'Vendedor'),
+       (select id from sucursales where negocio_id = n.id) from negocios n where codigo = 'ferre-a';
+insert into public.usuarios (id, negocio_id, usuario, nombre, rol_id, sucursal_id)
+select '00000000-0000-0000-0000-0000000000a3', n.id, 'gerente', 'Gerente A',
+       (select id from roles where negocio_id = n.id and nombre = 'Gerente'),
+       (select id from sucursales where negocio_id = n.id) from negocios n where codigo = 'ferre-a';
+insert into public.usuarios (id, negocio_id, usuario, nombre, rol_id, sucursal_id)
+select '00000000-0000-0000-0000-0000000000b1', n.id, 'admin', 'Admin B',
+       (select id from roles where negocio_id = n.id and nombre = 'Administrador'),
+       (select id from sucursales where negocio_id = n.id) from negocios n where codigo = 'tienda-b';
+
+select id as suc_a from sucursales where negocio_id = (select id from negocios where codigo='ferre-a') \gset
+
+-- -------------------------------------------------- 1. pantalla de login (anónimo)
+set role anon;
+do $$ begin
+  assert (select nombre from public.negocio_publico('FERRE-A')) = 'Ferretería A', 'negocio_publico';
+  raise notice 'OK 1  login: el ícono/enlace muestra el negocio sin sesión';
+end $$;
+do $$ begin
+  begin perform count(*) from public.productos; raise exception 'anon pudo leer productos';
+  exception when insufficient_privilege then raise notice 'OK 1b anónimo no puede leer tablas'; end;
+end $$;
+reset role;
+
+-- -------------------------------------------------- 2. ingreso de mercadería
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select public.registrar_compra(jsonb_build_object(
+  'sucursal_id', :'suc_a', 'proveedor_nombre', 'Distribuidora Ñandú',
+  'items', jsonb_build_array(
+     jsonb_build_object('producto', jsonb_build_object('nombre','Metro de cable calibre 18','marca','Condumex'),
+                        'cantidad', 100, 'costo', 2.50, 'precio_venta', 4.00),
+     jsonb_build_object('producto', jsonb_build_object('nombre','Cemento Argos 42.5 kg'),
+                        'cantidad', 10, 'costo', 70, 'precio_venta', 85),
+     jsonb_build_object('producto', jsonb_build_object('nombre','Martillo de uña 16 oz','marca','Truper'),
+                        'cantidad', 5, 'costo', 40, 'precio_venta', 65)))) as r1 \gset
+reset role;
+select id as p_cable from productos where nombre like 'Metro de cable%' \gset
+select id as p_cem   from productos where nombre like 'Cemento%' \gset
+select id as p_mart  from productos where nombre like 'Martillo%' \gset
+do $$ begin
+  assert (select cantidad from stock s join productos p on p.id = s.producto_id where p.nombre like 'Cemento%') = 10;
+  assert (select folio from compras) = 'I0001';
+  raise notice 'OK 2  ingreso I0001: stock 100/10/5, productos creados con código automático';
+end $$;
+
+-- Segundo ingreso del cemento a otro costo: costo promedio ponderado
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select public.registrar_compra(jsonb_build_object('sucursal_id', :'suc_a',
+  'items', jsonb_build_array(jsonb_build_object('producto_id', :'p_cem', 'cantidad', 10, 'costo', 80)))) \gset r2_
+reset role;
+do $$ begin
+  assert (select costo_promedio from productos where nombre like 'Cemento%') = 75, 'costo promedio';
+  assert (select precio_venta from productos where nombre like 'Cemento%') = 85, 'precio intacto';
+  raise notice 'OK 2b segundo ingreso: costo promedio (70×10 + 80×10)/20 = 75, precio sin cambio';
+end $$;
+
+-- -------------------------------------------------- 3. búsqueda flexible
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$ begin
+  assert (select count(*) from public.buscar_productos('18 cable')) = 1, 'orden de palabras';
+  assert (select count(*) from public.buscar_productos('CABLE condumex')) = 1, 'marca';
+  assert (select nombre from public.buscar_productos('cemento argos') limit 1) like 'Cemento%';
+  assert (select count(*) from public.buscar_productos('argos cemento 42')) = 1;
+  assert (select count(*) from public.buscar_productos('martíllo')) = 1, 'tildes';
+  assert (select stock from public.buscar_productos('cemento', (select sucursal_id from usuarios where usuario='vende' limit 1))) = 20;
+  raise notice 'OK 3  búsqueda: "18 cable", "argos cemento 42", "martíllo" (con tilde) encuentran el producto';
+end $$;
+
+-- -------------------------------------------------- 4. venta normal
+select public.registrar_venta(jsonb_build_object('sucursal_id', :'suc_a',
+  'cliente', jsonb_build_object('nombre','Juan Pérez','nit','1234567-8','telefono','5555-1234'),
+  'items', jsonb_build_array(jsonb_build_object('producto_id', :'p_cable', 'cantidad', 12.5),
+                             jsonb_build_object('producto_id', :'p_cem', 'cantidad', 2)))) as v1 \gset
+reset role;
+do $$ begin
+  assert (select total from ventas where folio='V0001') = 12.5*4 + 2*85, 'total';
+  assert (select cantidad from stock s join productos p on p.id=s.producto_id where p.nombre like 'Metro%') = 87.5;
+  assert (select nit from clientes where nombre='Juan Pérez') = '12345678', 'NIT normalizado';
+  raise notice 'OK 4  venta V0001 = Q220.00, stock del cable 87.5 (decimales), cliente nuevo creado';
+end $$;
+
+-- -------------------------------------------------- 5. stock insuficiente
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$ begin
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id',
+      (select sucursal_id from usuarios where id = auth.uid()),
+      'items', jsonb_build_array(jsonb_build_object('producto_id',
+        (select id from public.buscar_productos('martillo')), 'cantidad', 6))));
+    raise exception 'debió fallar';
+  exception when others then
+    assert sqlerrm like 'Stock insuficiente de "Martillo%hay 5, se necesitan 6', sqlerrm;
+    raise notice 'OK 5  sin stock: "%"', sqlerrm;
+  end;
+end $$;
+
+-- -------------------------------------------------- 6. precio modificado → autorización de gerente
+do $$
+declare v_tok uuid; v_mart uuid := (select id from public.buscar_productos('martillo'));
+        v_suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+begin
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', v_suc,
+      'items', jsonb_build_array(jsonb_build_object('producto_id', v_mart, 'cantidad', 1, 'precio', 60))));
+    raise exception 'debió pedir autorización';
+  exception when insufficient_privilege then
+    raise notice 'OK 6a vendedor sin permiso: "%"', sqlerrm;
+  end;
+  assert public.solicitar_autorizacion('gerente', 'equivocada', 'venta_precio') is null, 'clave mala';
+  v_tok := public.solicitar_autorizacion('gerente', 'clave123', 'venta_precio');
+  assert v_tok is not null, 'clave buena';
+  perform public.registrar_venta(jsonb_build_object('sucursal_id', v_suc, 'autorizacion_id', v_tok,
+      'items', jsonb_build_array(jsonb_build_object('producto_id', v_mart, 'cantidad', 1, 'precio', 60))));
+  begin  -- el pase es de un solo uso
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', v_suc, 'autorizacion_id', v_tok,
+      'items', jsonb_build_array(jsonb_build_object('producto_id', v_mart, 'cantidad', 1, 'precio', 60))));
+    raise exception 'el pase se reutilizó';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 6b gerente autorizó con usuario+clave (verificada en servidor); el pase no se puede reutilizar';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 7. pago en cuotas
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+insert into planes_cuotas (negocio_id, cuotas, recargo_pct, descripcion)
+values (public.mi_negocio(), 3, 5, 'Visacuotas'), (public.mi_negocio(), 6, 8, 'Visacuotas');
+do $$
+declare r jsonb;
+begin
+  r := public.registrar_venta(jsonb_build_object(
+    'sucursal_id', (select sucursal_id from usuarios where id = auth.uid()),
+    'tipo_pago', 'CUOTAS', 'metodo_pago', 'TARJETA',
+    'plan_cuotas_id', (select id from planes_cuotas where cuotas = 6),
+    'items', jsonb_build_array(jsonb_build_object('producto_id', (select id from productos where nombre like 'Cemento%'), 'cantidad', 2))));
+  assert (r->>'subtotal')::numeric = 170 and (r->>'total')::numeric = 183.60, r::text;
+  raise notice 'OK 7  6 cuotas (+8%%): Q170.00 → Q183.60, recargo Q13.60';
+end $$;
+
+-- -------------------------------------------------- 8. crédito, abonos, anulación bloqueada
+do $$
+declare v_cli uuid := (select id from clientes where nombre = 'Juan Pérez');
+        v_suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        v_cem uuid := (select id from productos where nombre like 'Cemento%');
+        r jsonb; a jsonb; v_venta uuid;
+begin
+  perform public.guardar_cuenta_credito(v_cli, 500, 30);
+  r := public.registrar_venta(jsonb_build_object('sucursal_id', v_suc, 'cliente_id', v_cli,
+         'tipo_pago', 'CREDITO', 'items', jsonb_build_array(jsonb_build_object('producto_id', v_cem, 'cantidad', 4))));
+  v_venta := (r->>'id')::uuid;
+  assert (select saldo from cuentas_credito where cliente_id = v_cli) = 340;
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', v_suc, 'cliente_id', v_cli,
+         'tipo_pago', 'CREDITO', 'items', jsonb_build_array(jsonb_build_object('producto_id', v_cem, 'cantidad', 2))));
+    raise exception 'debió exceder el límite';
+  exception when raise_exception then
+    if sqlerrm not like 'La venta excede el límite%' then raise; end if;
+  end;
+  a := public.registrar_abono(v_cli, 100);
+  assert (select saldo_pendiente from ventas where id = v_venta) = 240;
+  begin
+    perform public.anular_venta(v_venta, 'Cliente devolvió todo');
+    raise exception 'debió bloquear por abono';
+  exception when raise_exception then
+    if sqlerrm not like '%tiene abonos aplicados (AB0001)%' then raise; end if;
+    raise notice 'OK 8a anular venta con abono: "%"', sqlerrm;
+  end;
+  perform public.anular_abono((a->>'id')::uuid, 'Abono mal aplicado');
+  perform public.anular_venta(v_venta, 'Cliente devolvió todo');
+  assert (select saldo from cuentas_credito where cliente_id = v_cli) = 0;
+  assert (select estado from ventas where id = v_venta) = 'ANULADA';
+  raise notice 'OK 8b crédito Q340 (límite Q500), exceso bloqueado, abono AB0001 → anulado → venta anulada, saldo 0';
+end $$;
+
+-- -------------------------------------------------- 9. devolución parcial
+do $$
+declare r jsonb; v_det uuid; v_venta uuid := (select id from ventas where folio = 'V0001');
+begin
+  select id into v_det from venta_detalle where venta_id = v_venta and descripcion like 'Metro%';
+  r := public.devolver_items(v_venta, jsonb_build_array(jsonb_build_object('detalle_id', v_det, 'cantidad', 2.5)),
+                             'Sobró cable');
+  assert (r->>'monto')::numeric = 10, r::text;
+  assert (select cantidad from stock where producto_id = (select producto_id from venta_detalle where id = v_det)) = 90;
+  raise notice 'OK 9  devolución DV0001 de 2.5 m de cable: Q10.00 y el stock vuelve a 90';
+end $$;
+
+-- -------------------------------------------------- 10. anular ingreso ya vendido
+do $$ begin
+  begin
+    perform public.anular_compra((select id from compras where folio = 'I0001'), 'Error de captura');
+    raise exception 'debió bloquear';
+  exception when raise_exception then
+    if sqlerrm not like 'Stock insuficiente%' then raise; end if;
+    raise notice 'OK 10a anular ingreso ya vendido: "%"', sqlerrm;
+  end;
+  perform public.anular_compra((select id from compras where folio = 'I0002'), 'Factura duplicada');
+  assert (select cantidad from stock where producto_id = (select id from productos where nombre like 'Cemento%')) = 6;
+  raise notice 'OK 10b ingreso I0002 anulado: cemento 20 − 2 − 2 − 10 = 6 (ventas y anulación cuadran)';
+end $$;
+
+-- -------------------------------------------------- 11. traslado entre sucursales
+insert into sucursales (negocio_id, nombre) values (public.mi_negocio(), 'Sucursal Norte');
+do $$
+declare v_o uuid := (select sucursal_id from usuarios where id = auth.uid());
+        v_d uuid := (select id from sucursales where nombre = 'Sucursal Norte');
+        v_m uuid := (select id from productos where nombre like 'Martillo%');
+begin
+  perform public.registrar_traslado(v_o, v_d, jsonb_build_array(jsonb_build_object('producto_id', v_m, 'cantidad', 2)));
+  assert (select cantidad from stock where sucursal_id = v_d and producto_id = v_m) = 2;
+  assert (select cantidad from stock where sucursal_id = v_o and producto_id = v_m) = 2;
+  raise notice 'OK 11  traslado T0001: 2 martillos a Sucursal Norte';
+end $$;
+
+-- -------------------------------------------------- 12. cotización → venta
+do $$
+declare c jsonb; v jsonb; v_suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+begin
+  c := public.guardar_cotizacion(jsonb_build_object('sucursal_id', v_suc,
+         'cliente', jsonb_build_object('nombre', 'Constructora El Roble'),
+         'items', jsonb_build_array(jsonb_build_object('producto_id', (select id from productos where nombre like 'Metro%'),
+                                                       'cantidad', 10, 'precio', 3.75))));
+  -- el precio sube después de cotizar; la venta respeta lo cotizado
+  update productos set precio_venta = 4.50 where nombre like 'Metro%';
+  v := public.convertir_cotizacion((c->>'id')::uuid);
+  assert (v->>'total')::numeric = 37.50, v::text;
+  assert (select estado from cotizaciones where id = (c->>'id')::uuid) = 'CONVERTIDA';
+  assert (select count(*) from historial_precios where precio_nuevo = 4.50) = 1;
+  raise notice 'OK 12  COT0001 convertida en % respetando el precio cotizado; cambio de precio quedó en el historial', v->>'folio';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 13. aislamiento entre negocios (RLS)
+select pg_temp.como('00000000-0000-0000-0000-0000000000b1');
+set role authenticated;
+do $$ begin
+  assert (select count(*) from ventas) = 0, 'B ve ventas de A';
+  assert (select count(*) from productos) = 0, 'B ve productos de A';
+  assert (select count(*) from clientes where not es_consumidor_final) = 0;
+  assert (select count(*) from public.buscar_productos('cemento')) = 0;
+  assert (select count(*) from movimientos) = 0;
+  assert ((public.exportar_negocio())->'ventas') = '[]'::jsonb;
+  raise notice 'OK 13  el admin del negocio B no ve nada del negocio A (tablas, búsqueda ni respaldo)';
+end $$;
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');  -- vendedor A
+set role authenticated;
+do $$ begin
+  assert (select count(*) from productos) = 0, 'vendedor no debe ver costos';
+  assert (select count(*) from public.catalogo_productos()) = 3, 'catálogo sin costos';
+  begin
+    insert into ventas (negocio_id, sucursal_id, folio, cliente_id) values
+      (public.mi_negocio(), (select sucursal_id from usuarios where id = auth.uid()), 'V9999',
+       (select id from clientes limit 1));
+    raise exception 'insertó venta directa';
+  exception when insufficient_privilege then null; end;
+  update stock set cantidad = 9999;
+  assert not exists (select 1 from stock where cantidad = 9999), 'modificó stock directo';
+  begin
+    perform public.anular_venta((select id from ventas where folio = 'V0001'), 'x');
+    raise exception 'vendedor anuló';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.exportar_negocio();
+    raise exception 'vendedor exportó';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 14  vendedor: no ve costos, no escribe ventas/stock directo, no anula ni exporta';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 15. integridad stock = kardex
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$ begin
+  assert (select count(*) from public.verificar_stock()) = 0, 'stock descuadrado';
+  assert (select count(*) from public.kardex((select id from productos where nombre like 'Cemento%'))) = 7;
+  raise notice 'OK 15  verificar_stock(): stock = suma del kardex en todos los productos';
+end $$;
+reset role;
+
+
+-- -------------------------------------------------- 16. imagen del negocio (solo superadmin)
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+update negocios set fondo_url = 'https://x/fondo-pirata.jpg', logo_url = 'https://x/logo.png', telefono = '1234-5678'
+where id = public.mi_negocio();
+reset role;
+do $$ begin
+  assert (select fondo_url from negocios where codigo = 'ferre-a') is null, 'admin cambió el fondo';
+  assert (select telefono from negocios where codigo = 'ferre-a') = '1234-5678', 'admin no pudo cambiar teléfono';
+  raise notice 'OK 16a el admin del negocio cambia sus datos (teléfono) pero no el fondo ni el logo';
+end $$;
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');
+set role authenticated;
+update negocios set fondo_url = 'https://x/fondo.jpg', eslogan = 'Productos y Servicios de Calidad' where codigo = 'ferre-a';
+reset role;
+set role anon;
+do $$ begin
+  assert (select fondo_url from public.negocio_publico('ferre-a')) = 'https://x/fondo.jpg';
+  assert (select eslogan from public.negocio_publico('ferre-a')) = 'Productos y Servicios de Calidad';
+  raise notice 'OK 16b el superadmin cambia fondo y eslogan; la pantalla de login (sin sesión) los recibe';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 17. pantallas de crédito
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v_cli uuid := (select id from clientes where nombre = 'Juan Pérez');
+        v_mart uuid := (select id from productos where nombre like 'Metro%');
+        r record; e jsonb;
+begin
+  perform public.registrar_venta(jsonb_build_object('sucursal_id', (select sucursal_id from usuarios where id = auth.uid()),
+    'cliente_id', v_cli, 'tipo_pago', 'CREDITO', 'items', jsonb_build_array(jsonb_build_object('producto_id', v_mart, 'cantidad', 10))));
+  perform public.registrar_abono(v_cli, 15, 'EFECTIVO');
+  select * into r from public.creditos_resumen('perez') limit 1;
+  assert r.limite = 500 and r.saldo = 30 and r.disponible = 470 and r.ventas_pendientes = 1, r::text;
+  e := public.estado_cuenta(v_cli);
+  assert jsonb_array_length(e->'ventas') = 2, 'ventas del estado de cuenta';
+  assert jsonb_array_length(e->'abonos') = 2, 'abonos (uno anulado y uno vigente)';
+  assert (select count(*) from public.abonos_recientes(10)) = 2;
+  raise notice 'OK 17  crédito: resumen (límite 500, saldo 30, disponible 470), estado de cuenta con ventas y abonos';
+end $$;
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000b1');
+set role authenticated;
+do $$ begin
+  assert (select count(*) from public.creditos_resumen()) = 0, 'B ve cuentas de A';
+  begin
+    perform public.estado_cuenta((select id from clientes limit 1));
+  exception when others then null; end;
+  raise notice 'OK 17b el negocio B no ve las cuentas de crédito del negocio A';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 18. envíos
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v jsonb; e1 jsonb; e2 jsonb; det uuid; v_id uuid; r record;
+begin
+  v := public.registrar_venta(jsonb_build_object('sucursal_id', (select sucursal_id from usuarios where id = auth.uid()),
+         'cliente', jsonb_build_object('nombre', 'Cliente Envío', 'direccion', 'Aldea X'),
+         'items', jsonb_build_array(jsonb_build_object('producto_id', (select id from productos where nombre like 'Metro%'), 'cantidad', 10))));
+  v_id := (v->>'id')::uuid;
+  assert exists (select 1 from public.ventas_para_envio(now() - interval '1 day', now() + interval '1 day') where venta_id = v_id);
+  select venta_detalle_id into det from public.venta_para_envio(v_id);
+  e1 := public.crear_envio(jsonb_build_object('venta_id', v_id, 'costo_envio', 25,
+          'items', jsonb_build_array(jsonb_build_object('venta_detalle_id', det, 'cantidad', 6))));
+  begin
+    perform public.crear_envio(jsonb_build_object('venta_id', v_id,
+          'items', jsonb_build_array(jsonb_build_object('venta_detalle_id', det, 'cantidad', 5))));
+    raise exception 'debió limitar';
+  exception when raise_exception then
+    if sqlerrm not like '%solo quedan 4 por enviar%' then raise; end if;
+  end;
+  perform public.actualizar_envio((e1->>'id')::uuid, 'CANCELADO', p_motivo => 'Cliente no estaba');
+  assert (select disponible from public.venta_para_envio(v_id)) = 10, 'cancelado libera cantidades';
+  e2 := public.crear_envio(jsonb_build_object('venta_id', v_id,
+          'items', jsonb_build_array(jsonb_build_object('venta_detalle_id', det, 'cantidad', 10))));
+  perform public.actualizar_envio((e2->>'id')::uuid, 'EN_CAMINO');
+  perform public.actualizar_envio((e2->>'id')::uuid, 'ENTREGADO', public.mi_negocio()::text || '/foto.jpg', true, 'Recibió su esposa');
+  select * into r from public.lista_envios() where id = (e2->>'id')::uuid;
+  assert r.estado = 'ENTREGADO' and r.firma_recibido and r.total = 45, r::text;
+  begin
+    perform public.anular_venta(v_id, 'prueba');
+    raise exception 'debió bloquear';
+  exception when raise_exception then
+    if sqlerrm not like '%envíos ya entregados%' then raise; end if;
+  end;
+  assert (select lineas_completas = num_items and envios_entregados = 1 and envios_cancelados = 1
+          from public.ventas_para_envio(now() - interval '1 day', now() + interval '1 day') where venta_id = v_id), 'estado de la tarjeta';
+  raise notice 'OK 18  envíos: parcial (6 de 10), límite de disponible, cancelar libera, entregar con foto/firma, no se anula venta entregada';
+end $$;
+
+-- -------------------------------------------------- 19. gastos
+do $$
+declare g uuid; r jsonb;
+begin
+  assert (select count(*) from categorias_gasto where negocio_id = public.mi_negocio()) = 19, 'categorías sugeridas';
+  insert into gastos (negocio_id, categoria_id, monto, fecha, concepto)
+  values (public.mi_negocio(), (select id from categorias_gasto where nombre = 'Servicios Básicos' and negocio_id = public.mi_negocio()), 350, (now() at time zone 'America/Guatemala')::date, 'Luz')
+  returning id into g;
+  assert (select folio from gastos where id = g) = 'G0001';
+  begin
+    update gastos set estado = 'ANULADO' where id = g;
+    raise exception 'debió pedir motivo';
+  exception when raise_exception then
+    if sqlerrm not like '%motivo%' then raise; end if;
+  end;
+  r := public.resumen_gastos((now() at time zone 'America/Guatemala')::date, (now() at time zone 'America/Guatemala')::date);
+  assert (r->>'gastos_operativos')::numeric = 350, r::text;
+  assert (r->'por_categoria'->0->>'categoria') = 'Servicios Básicos';
+  raise notice 'OK 19  gastos: 19 categorías sugeridas, folio G0001, anular pide motivo, resumen por categoría';
+end $$;
+
+-- -------------------------------------------------- 20. resumen de ventas
+do $$
+declare r jsonb;
+begin
+  r := public.resumen_periodo(now() - interval '1 day', now() + interval '1 day');
+  assert (r->'contado'->>'total')::numeric > 0 and (r->'pagos'->>'cantidad')::int = 1, r::text;
+  assert (r->'pagos'->>'ganancia')::numeric between 0 and 15, 'ganancia proporcional del abono';
+  assert jsonb_array_length(r->'top_productos') > 0 and jsonb_array_length(r->'por_dia') >= 1;
+  assert not exists (select 1 from jsonb_array_elements(r->'ventas') x where x->>'folio' = 'V0004'), 'venta anulada no cuenta';
+  assert (r->>'gastos')::numeric = 350, 'gastos ' || (r->>'gastos');
+  raise notice 'OK 20  resumen: contado %, crédito %, pagos % (ganancia %), costo %, gastos %',
+    r->'contado'->>'total', r->'credito'->>'total', r->'pagos'->>'total', round((r->'pagos'->>'ganancia')::numeric, 2),
+    round((r->'contado'->>'costo')::numeric + (r->'credito'->>'costo')::numeric, 2), r->>'gastos';
+end $$;
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');  -- vendedor: sin reportes ni gastos
+set role authenticated;
+do $$ begin
+  begin perform public.resumen_periodo(now() - interval '1 day', now()); raise exception 'vendedor vio reportes';
+  exception when insufficient_privilege then null; end;
+  assert (select count(*) from gastos) = 0, 'vendedor ve gastos';
+  raise notice 'OK 20b el vendedor no ve el resumen financiero ni los gastos';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 21. configuración de inventario
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v_suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        v_prod uuid := (select id from productos where nombre like 'Metro%');
+        v_stock numeric; v_suma numeric; v_n int;
+begin
+  assert public.configurar_stock_minimo(12.5) = 12.5;
+  assert (select stock_minimo_general from negocios where id = public.mi_negocio()) = 12.5;
+  perform public.definir_stock_minimo(v_prod, 20);
+  assert (select stock_minimo from productos where id = v_prod) = 20;
+  select cantidad into v_stock from stock where sucursal_id = v_suc and producto_id = v_prod;
+  select sum(restante), count(*) into v_suma, v_n from public.lotes_disponibles(v_prod, v_suc);
+  assert v_suma = v_stock, format('lotes %s <> stock %s', v_suma, v_stock);
+  assert (select count(*) from public.costos_inventario()) > 0;
+  assert (select inversion from public.costos_inventario(v_suc) where producto_id = v_prod)
+       = (select sum(inversion) from public.lotes_disponibles(v_prod, v_suc)), 'inversión = suma de lotes';
+  raise notice 'OK 21  inventario: umbral general 12.5, mínimo propio 20, % lote(s) que suman el stock (%)', v_n, v_stock;
+end $$;
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');  -- vendedor
+set role authenticated;
+do $$ begin
+  begin perform public.configurar_stock_minimo(1); raise exception 'vendedor cambió umbral';
+  exception when insufficient_privilege then null; end;
+  begin perform public.costos_inventario(); raise exception 'vendedor vio costos';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 21b el vendedor no cambia el umbral ni ve costos';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 22. entregado en mostrador
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v jsonb; v_id uuid; d1 uuid; d2 uuid; e jsonb; r record;
+begin
+  v := public.registrar_venta(jsonb_build_object('sucursal_id', (select sucursal_id from usuarios where id = auth.uid()),
+         'cliente', jsonb_build_object('nombre', 'Cliente Mostrador'),
+         'items', jsonb_build_array(
+            jsonb_build_object('producto_id', (select id from productos where nombre like 'Metro%'), 'cantidad', 4),
+            jsonb_build_object('producto_id', (select id from productos where nombre like 'Cemento%'), 'cantidad', 1))));
+  v_id := (v->>'id')::uuid;
+  select venta_detalle_id into d1 from public.venta_para_envio(v_id) where descripcion like 'Metro%';
+  select venta_detalle_id into d2 from public.venta_para_envio(v_id) where descripcion like 'Cemento%';
+  -- el cable se lo llevó en el momento; el cemento va a domicilio
+  e := public.crear_envio(jsonb_build_object('venta_id', v_id, 'costo_envio', 10, 'items', jsonb_build_array(
+         jsonb_build_object('venta_detalle_id', d1, 'cantidad', 4, 'mostrador', true),
+         jsonb_build_object('venta_detalle_id', d2, 'cantidad', 1))));
+  select * into r from public.lista_envios() where id = (e->>'id')::uuid;
+  assert r.estado = 'PENDIENTE' and r.total = (select precio_final from venta_detalle where id = d2) + 10, r::text;
+  assert (select cantidad_mostrador from public.venta_para_envio(v_id) where venta_detalle_id = d1) = 4;
+  assert (select lineas_completas from public.ventas_para_envio(now() - interval '1 day', now() + interval '1 day') where venta_id = v_id) = 2;
+  raise notice 'OK 22  mostrador: no suma al total del envío y deja la línea sin pendiente';
+end $$;
+reset role;
+
+select 'TODAS LAS PRUEBAS PASARON' as resultado;

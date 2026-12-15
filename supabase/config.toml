@@ -1,0 +1,5 @@
+# Configuración para la CLI de Supabase (npx supabase functions deploy usuarios)
+[functions.usuarios]
+# Con llaves sb_publishable / sb_secret la verificación automática no aplica.
+# La función valida al usuario con auth.getUser() y sus permisos en la base de datos.
+verify_jwt = false

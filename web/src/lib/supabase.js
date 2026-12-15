@@ -1,0 +1,37 @@
+import { createClient } from '@supabase/supabase-js'
+
+const url = import.meta.env.VITE_SUPABASE_URL
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY
+
+export const configurado = Boolean(url && key && !url.includes('TU-PROYECTO'))
+
+export const supabase = createClient(url || 'http://localhost', key || 'sin-configurar', {
+  auth: { persistSession: true, autoRefreshToken: true },
+})
+
+// Llama una función de la base de datos (RPC) y lanza un error legible si falla.
+export async function rpc(nombre, params = {}) {
+  const { data, error } = await supabase.rpc(nombre, params)
+  if (error) throw convertirError(error)
+  return data
+}
+
+export class ErrorSistema extends Error {
+  constructor(mensaje, { hint, code } = {}) {
+    super(mensaje)
+    this.hint = hint
+    this.code = code
+  }
+  get requiereAutorizacion() {
+    return this.hint === 'requiere_autorizacion'
+  }
+}
+
+export function convertirError(error) {
+  if (error instanceof ErrorSistema) return error
+  let msg = error?.message || 'Ocurrió un error inesperado'
+  if (/Failed to fetch|NetworkError/i.test(msg)) msg = 'Sin conexión a internet o el servidor no responde.'
+  if (error?.code === '23505') msg = 'Ya existe un registro con ese código o nombre.'
+  if (/JWT expired/i.test(msg)) msg = 'La sesión expiró. Vuelve a iniciar sesión.'
+  return new ErrorSistema(msg, { hint: error?.hint, code: error?.code })
+}

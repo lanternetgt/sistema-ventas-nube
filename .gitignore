@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.env.local
+*.log
+
+# Datos reales del negocio: NUNCA subir a GitHub
+supabase/datos/MIGRAR_DATOS*.sql
+*.sql.bak

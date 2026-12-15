@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Color del negocio (se reemplaza al iniciar sesión); azul del sistema anterior */
+:root {
+  --primario: 59 130 246;
+}
+
+/* ===== Tarjetas "vidrio" del Panel de Control (igual que el sistema anterior) ===== */
+.glass-card {
+  background: rgba(255, 255, 255, 0.801);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.658);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.212);
+  opacity: 0.9;
+  transform: scale(1);
+  transition: transform 0.8s ease, opacity 1.6s ease, box-shadow 0.9s ease, background 0.9s ease;
+}
+.glass-card:hover {
+  transform: scale(1.06) translateY(-5px) !important;
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.911);
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.card-stagger {
+  opacity: 0;
+  animation: cardAppear 0.4s ease-out forwards;
+}
+@keyframes cardAppear {
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
+  to { opacity: 0.9; transform: scale(1) translateY(0); }
+}
+
+/* ===== Barra de navegación (igual que dynamic-nav.js) ===== */
+.nav-icon { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); display: inline-block; position: relative; z-index: 10; }
+.nav-btn { animation: fadeInSlide 0.4s ease-out forwards; opacity: 0; transform: translateX(-5px); position: relative; overflow: hidden; }
+.nav-btn:not(.active):hover { transform: translateY(-2px); transition: all 0.2s ease; }
+.nav-btn:not(.active):active { transform: scale(0.98); transition: transform 0.1s ease; }
+.nav-btn > * { position: relative; z-index: 10; }
+@keyframes fadeInSlide { to { opacity: 1; transform: translateX(0); } }
+.active-shimmer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  animation: shimmerEffect 3s infinite ease-in-out;
+  z-index: 1;
+}
+@keyframes shimmerEffect { 0% { left: -100%; } 100% { left: 200%; } }
+.nav-btn.active .nav-icon { animation: gentlePulse 3s ease-in-out infinite; }
+@keyframes gentlePulse {
+  0%, 100% { filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.3)); }
+  50% { filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.5)); }
+}
+.mobile-menu-open { animation: slideDown 0.3s ease-out; }
+@keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+input[type='number']::-webkit-inner-spin-button { opacity: 0.4; }
