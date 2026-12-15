@@ -7,6 +7,7 @@ import { dma, hoyISO, inicioMes } from '../lib/fechas'
 import Autocompletar, { Resaltar } from '../componentes/Autocompletar'
 import { Aviso, Boton, Campo, InputFecha, Cargando, Input, Modal, Select, Tarjeta, claseTd, claseTh } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
+import { avisar } from '../componentes/Avisos'
 
 const METODOS = [['EFECTIVO', 'Efectivo'], ['TRANSFERENCIA', 'Transferencia'], ['CHEQUE', 'Cheque'], ['TARJETA', 'Tarjeta'], ['DEPOSITO', 'Depósito'], ['OTRO', 'Otro']]
 const PERIODOS = [['UNICO', 'Único'], ['MENSUAL', 'Mensual'], ['TRIMESTRAL', 'Trimestral'], ['ANUAL', 'Anual']]
@@ -88,7 +89,6 @@ function Registrar({ categorias, gastos, onCambio }) {
   const [q, setQ] = useState('')
   const [nueva, setNueva] = useState(null)
   const [error, setError] = useState('')
-  const [ok, setOk] = useState('')
   const [trabajando, setTrabajando] = useState(false)
 
   const activas = useMemo(() => categorias.filter((c) => c.activo).map((c) => ({ ...c, _t: sinTildes(`${c.nombre} ${c.descripcion || ''} ${c.tipo}`) })), [categorias])
@@ -110,7 +110,6 @@ function Registrar({ categorias, gastos, onCambio }) {
   }
   const guardar = async () => {
     setError('')
-    setOk('')
     if (!f.categoria) return setError('Selecciona o crea una categoría')
     const monto = numero(f.monto)
     if (!(monto > 0)) return setError('Ingresa un monto válido')
@@ -136,7 +135,7 @@ function Registrar({ categorias, gastos, onCambio }) {
           })
           .select('folio'),
       )
-      setOk(`Gasto ${g.folio} registrado: ${f.categoria.nombre} por ${dinero(monto, s.moneda)}`)
+      avisar(`Gasto ${g.folio} registrado: ${f.categoria.nombre} por ${dinero(monto, s.moneda)}`)
       setF({ ...vacio(), fecha: f.fecha })
       onCambio()
     } catch (e) {
@@ -202,7 +201,6 @@ function Registrar({ categorias, gastos, onCambio }) {
             <input type="checkbox" className="h-5 w-5" checked={f.deducible} onChange={(e) => setF({ ...f, deducible: e.target.checked })} /> Este gasto es deducible de impuestos
           </label>
           <Aviso>{error}</Aviso>
-          <Aviso tipo="ok">{ok}</Aviso>
           <button className="w-full rounded-lg bg-green-600 py-3 font-medium text-white hover:bg-green-700 disabled:bg-gray-400" disabled={trabajando} onClick={guardar}>
             {trabajando ? 'Guardando…' : 'Registrar Gasto'}
           </button>
@@ -338,7 +336,7 @@ function Lista({ gastos, onCambio, puedeEditar, desde, hasta }) {
       </div>
       <Aviso>{error}</Aviso>
       <div className="overflow-x-auto rounded-lg border">
-        <Tabla className="w-full">
+        <Tabla className="w-full" exportar="Gastos">
           <thead className="bg-gray-50">
             <tr>
               {['Folio', 'Fecha', 'Categoría', 'Descripción', 'Método', 'Proveedor', 'Monto', ''].map((t, i) => <th key={i} className={`${claseTh} ${t === 'Monto' ? 'text-right' : ''}`}>{t}</th>)}

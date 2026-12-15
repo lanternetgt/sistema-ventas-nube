@@ -275,7 +275,7 @@ export default function Reportes() {
             <div className="mb-8">
               <h3 className="mb-4 text-lg font-semibold">Ventas del Período (por Orden)</h3>
               <div className="overflow-x-auto rounded-lg border">
-                <Tabla className="w-full">
+                <Tabla className="w-full" exportar="Resumen - ventas">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className={claseTh}>Orden</th>
@@ -326,7 +326,7 @@ export default function Reportes() {
             <div className="mb-8 rounded-lg border border-green-200 bg-green-50 p-4">
               <h3 className="mb-3 text-lg font-semibold text-green-800">💰 Pagos de crédito recibidos en el período</h3>
               <div className="overflow-x-auto">
-                <Tabla className="w-full text-sm">
+                <Tabla className="w-full text-sm" exportar="Resumen - pagos">
                   <thead>
                     <tr className="text-left text-green-900">
                       <th className="px-2 py-1">Recibo</th>

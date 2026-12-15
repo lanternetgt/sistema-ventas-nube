@@ -1,0 +1,51 @@
+# Respaldo automático diario de Supabase (y mantiene activo el proyecto gratuito).
+# - Corre todas las noches a la 1:17 a. m. (hora de Guatemala) y también a mano desde Actions → "Respaldo diario" → Run workflow.
+# - El respaldo va CIFRADO (AES-256) con tu clave RESPALDO_CLAVE: sin ella nadie puede abrirlo,
+#   aunque el repositorio sea público. Se guarda 30 días como "artifact" de la ejecución.
+# Secretos necesarios (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL  → cadena de conexión "Session pooler" de Supabase (con la contraseña de la base)
+#   RESPALDO_CLAVE   → una frase larga que solo tú conozcas (¡guárdala! sin ella no se puede restaurar)
+name: Respaldo diario
+
+on:
+  schedule:
+    - cron: '17 7 * * *' # 07:17 UTC = 01:17 Guatemala
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar cliente de PostgreSQL 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Generar respaldo cifrado
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          RESPALDO_CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$RESPALDO_CLAVE" ]; then
+            echo "::error::Faltan los secretos SUPABASE_DB_URL y/o RESPALDO_CLAVE (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          bash herramientas/respaldo.sh
+
+      - name: Guardar respaldo (30 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-${{ github.run_number }}
+          path: respaldo-*.tar.gpg
+          retention-days: 30
+          if-no-files-found: error

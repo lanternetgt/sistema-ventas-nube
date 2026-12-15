@@ -1,4 +1,6 @@
 # Publica la aplicación web en GitHub Pages cada vez que se sube a la rama main.
+# Antes de publicar corre las pruebas de la base de datos (supabase/tests): si alguna falla,
+# NO se publica, y la versión anterior sigue en línea.
 # Requiere en el repositorio (Settings → Secrets and variables → Actions):
 #   VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY
 # y en Settings → Pages → Source: "GitHub Actions".
@@ -15,7 +17,37 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar todas las migraciones en una base vacía
+        run: |
+          createdb pruebas
+          for f in supabase/tests/00_simular_supabase.sql supabase/migrations/0*.sql; do
+            echo "→ $f"
+            psql -q -v ON_ERROR_STOP=1 -d pruebas -f "$f"
+          done
+      - name: Correr las pruebas del sistema
+        run: |
+          psql -v ON_ERROR_STOP=1 -d pruebas -f supabase/tests/01_pruebas.sql 2>&1 | tee resultado.txt
+          grep -q "TODAS LAS PRUEBAS PASARON" resultado.txt
+
   construir:
+    needs: pruebas
     runs-on: ubuntu-latest
     defaults:
       run:

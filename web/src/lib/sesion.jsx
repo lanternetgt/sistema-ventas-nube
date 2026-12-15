@@ -11,6 +11,7 @@ export function ProveedorSesion({ children }) {
   const [error, setError] = useState('')
   const [sucursalId, setSucursalIdState] = useState(null)
   const [listoPara, setListoPara] = useState(null) // id de la sesión cuya información ya se cargó
+  const [requiereMfa, setRequiereMfa] = useState(false) // cuenta con verificación en dos pasos aún sin el código
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setAuthSesion(data.session))
@@ -26,7 +27,30 @@ export function ProveedorSesion({ children }) {
       return
     }
     try {
-      const [d, sup] = await Promise.all([rpc('mi_sesion'), rpc('es_superadmin')])
+      // Si la cuenta tiene verificación en dos pasos y esta sesión aún no puso el código, se pide primero
+      // (si esta consulta falla, se sigue normal: la base de datos igual exige el código al superadmin)
+      const aal = await supabase.auth.mfa
+        .getAuthenticatorAssuranceLevel()
+        .then((r) => r.data)
+        .catch(() => null)
+      if (aal?.nextLevel === 'aal2' && aal?.currentLevel !== 'aal2') {
+        setRequiereMfa(true)
+        setDatos(null)
+        setEsSuper(false)
+        return
+      }
+      setRequiereMfa(false)
+      const clave = `sesion_guardada_${authSesion.user.id}`
+      let d, sup
+      try {
+        ;[d, sup] = await Promise.all([rpc('mi_sesion'), rpc('es_superadmin')])
+        // Copia local para poder abrir el sistema sin internet (solo en este equipo y para este usuario)
+        if (d) localStorage.setItem(clave, JSON.stringify({ d, sup: Boolean(sup) }))
+      } catch (e) {
+        const guardada = e.sinConexion && JSON.parse(localStorage.getItem(clave) || 'null')
+        if (!guardada) throw e
+        ;({ d, sup } = guardada)
+      }
       setEsSuper(Boolean(sup))
       setDatos(d)
       if (d?.negocio) aplicarMarca(d.negocio)
@@ -68,17 +92,19 @@ export function ProveedorSesion({ children }) {
       sucursal: datos?.sucursales?.find((s) => s.id === sucursalId) || null,
       setSucursalId,
       esSuper,
+      requiereMfa,
       error,
       puede: (p) => permisos.has(p),
       modulo: (m) => Boolean(negocio?.modulos?.[m]),
       moneda: negocio?.moneda || 'Q',
       recargar: cargar,
       salir: async () => {
-        await supabase.auth.signOut()
+        if (authSesion?.user?.id) localStorage.removeItem(`sesion_guardada_${authSesion.user.id}`)
+        await supabase.auth.signOut().catch(() => supabase.auth.signOut({ scope: 'local' }))
         setDatos(null)
       },
     }
-  }, [authSesion, datos, esSuper, error, sucursalId, cargar, listoPara])
+  }, [authSesion, datos, esSuper, error, sucursalId, cargar, listoPara, requiereMfa])
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

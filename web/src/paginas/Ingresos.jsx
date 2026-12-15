@@ -8,6 +8,7 @@ import BuscadorProducto from '../componentes/BuscadorProducto'
 import Autocompletar, { Resaltar } from '../componentes/Autocompletar'
 import { Aviso, Boton, Campo, InputFecha, Input, Modal, Panel, Seccion, Tarjeta, claseTd, claseTh } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
+import { avisar } from '../componentes/Avisos'
 
 const hoyISO = () => new Date().toLocaleDateString('en-CA')
 const tempVacio = () => ({ producto: null, nuevoNombre: '', marca: '', barras: '', cantidad: '', costo: '', precio: '' })
@@ -28,7 +29,6 @@ export default function Ingresos() {
   const [proveedores, setProveedores] = useState([])
   const [costoRef, setCostoRef] = useState(null)
   const [error, setError] = useState('')
-  const [ok, setOk] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [recarga, setRecarga] = useState(0)
   const puedeCrear = s.puede('compras.crear')
@@ -88,7 +88,6 @@ export default function Ingresos() {
 
   const registrar = async () => {
     setError('')
-    setOk('')
     const p = {
       sucursal_id: s.sucursalId,
       proveedor_id: proveedor?.id || null,
@@ -106,7 +105,7 @@ export default function Ingresos() {
     setGuardando(true)
     try {
       const r = await rpc('registrar_compra', { p })
-      setOk(`Ingreso ${r.folio} registrado por ${dinero(r.total, s.moneda)}.`)
+      avisar(`Ingreso ${r.folio} registrado por ${dinero(r.total, s.moneda)}.`)
       setLote([])
       setProveedor(null)
       setProvTexto('')
@@ -275,7 +274,6 @@ export default function Ingresos() {
 
           <div className="mt-6 space-y-3">
             <Aviso>{error}</Aviso>
-            <Aviso tipo="ok">{ok}</Aviso>
           </div>
           <div className="mt-6 flex justify-center gap-3">
             <button
@@ -343,7 +341,7 @@ function Historial({ recarga, onCambio }) {
         <p className="mt-3 text-sm text-gray-600">Mostrando {visibles.length} lotes</p>
       </div>
       <div className="overflow-x-auto">
-        <Tabla className="w-full">
+        <Tabla className="w-full" exportar="Ingresos">
           <thead className="bg-gray-100">
             <tr>
               <th className={claseTh}>ID Lote</th>

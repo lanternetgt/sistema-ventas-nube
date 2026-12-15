@@ -5,6 +5,7 @@ import { enlaceNegocio } from '../lib/negocio'
 import { numero } from '../lib/formato'
 import { Aviso, Boton, Campo, Input, Tarjeta } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
+import { avisar } from '../componentes/Avisos'
 
 const MODULOS = [
   ['credito', 'Ventas al crédito y abonos'],
@@ -47,6 +48,7 @@ function DatosNegocio() {
       notas_cotizacion: (r.notas_cotizacion || ['Sujeto a cambios sin previo aviso.', 'Esta cotización no constituye una orden de compra.', 'Entrega sujeta a disponibilidad de stock al momento de la confirmación.']).join('\n'),
       gracias: r.gracias ?? '¡Gracias por su compra!',
       tamano_termica: r.tamano_termica ?? 2,
+      inactividad_min: n.inactividad_min ?? 30,
     })
   }, [n])
   if (!f) return null
@@ -62,6 +64,7 @@ function DatosNegocio() {
         telefono: f.telefono || null,
         permite_stock_negativo: f.permite_stock_negativo, credito_limite_default: numero(f.credito_limite_default),
         credito_dias_default: Math.round(numero(f.credito_dias_default)) || 30, modulos: f.modulos,
+        inactividad_min: Math.min(480, Math.max(0, Math.round(numero(f.inactividad_min)))),
         recibo: {
           titulo_venta: f.titulo_venta, lineas_extra: lineas(f.lineas_extra), notas_venta: lineas(f.notas_venta),
           notas_cotizacion: lineas(f.notas_cotizacion), gracias: f.gracias, tamano_termica: Math.round(numero(f.tamano_termica)),
@@ -69,7 +72,8 @@ function DatosNegocio() {
       })
       .eq('id', n.id)
     if (error) return setMsg({ error: convertirError(error).message })
-    setMsg({ ok: 'Cambios guardados.' })
+    setMsg({})
+    avisar('Cambios guardados.')
     s.recargar()
   }
 
@@ -108,6 +112,11 @@ function DatosNegocio() {
             <Campo etiqueta="Días de crédito por defecto"><Input inputMode="numeric" value={f.credito_dias_default} onChange={c('credito_dias_default')} /></Campo>
           </div>
         )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Campo etiqueta="Cerrar sesión por inactividad (minutos)" ayuda="Por seguridad en computadoras compartidas. 0 = nunca. Máximo 480.">
+            <Input type="number" min="0" max="480" value={f.inactividad_min} onChange={c('inactividad_min')} />
+          </Campo>
+        </div>
         <fieldset className="space-y-3 rounded-lg border p-3">
           <legend className="px-1 text-sm font-medium text-gray-600">Recibos (normal y térmica)</legend>
           <Campo etiqueta="Título del recibo de venta"><Input value={f.titulo_venta} onChange={c('titulo_venta')} /></Campo>
@@ -120,7 +129,6 @@ function DatosNegocio() {
           </div>
         </fieldset>
         <Aviso>{msg.error}</Aviso>
-        <Aviso tipo="ok">{msg.ok}</Aviso>
         <div className="flex justify-end"><Boton onClick={guardar}>Guardar cambios</Boton></div>
       </div>
     </Tarjeta>

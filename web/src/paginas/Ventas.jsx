@@ -12,6 +12,8 @@ import { useAutorizacion } from '../componentes/Autorizacion'
 import { borrarBorrador, guardarBorrador, leerBorrador, ponerGuardia } from '../lib/salida'
 import { Aviso, Boton, Campo, InputFecha, Input, Modal, Panel, Seccion, Select, Tarjeta, claseTd, claseTh } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
+import { agregarPendiente } from '../lib/pendientes'
+import { avisar } from '../componentes/Avisos'
 
 const METODOS = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'DEPÓSITO', 'CHEQUE']
 const hoyISO = () => new Date().toLocaleDateString('en-CA')
@@ -45,6 +47,17 @@ export default function Ventas({ modo = 'venta' }) {
   const [notas, setNotas] = useState(() => borrador?.notas || '')
   const [validez, setValidez] = useState(() => borrador?.validez ?? 15)
   const [editandoId, setEditandoId] = useState(() => borrador?.editandoId || null)
+
+  // Cuando se envían ventas hechas sin conexión: actualizar historial y existencias
+  useEffect(() => {
+    const listo = () => {
+      setRecarga((x) => x + 1)
+      cat.refrescarTodo()
+    }
+    window.addEventListener('ventas-sincronizadas', listo)
+    return () => window.removeEventListener('ventas-sincronizadas', listo)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Guardado automático: mientras haya productos en el carrito, se conserva en este navegador
   const descartado = useRef(false)
@@ -185,7 +198,13 @@ export default function Ventas({ modo = 'venta' }) {
     if (esCot) {
       p.id = editandoId
       p.validez_dias = Number(validez) || 15
+    } else {
+      // Identificador único de esta venta: si se envía dos veces, el servidor no la duplica
+      p.id_local = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`.padEnd(36, '0')
     }
+
+    // Sin internet: guardar la venta en este equipo para enviarla al volver la conexión
+    if (!esCot && navigator.onLine === false) return guardarSinConexion(p)
 
     setGuardando(true)
     try {
@@ -196,11 +215,60 @@ export default function Ventas({ modo = 'venta' }) {
       limpiar()
       cat.refrescarTodo()
       setRecarga((x) => x + 1)
+      avisar(`${esCot ? 'Cotización' : 'Venta'} ${r.folio} guardada`)
     } catch (e) {
-      if (!e.cancelado) setError(e.message)
+      if (!esCot && e.sinConexion) guardarSinConexion(p)
+      else if (!e.cancelado) setError(e.message)
     } finally {
       setGuardando(false)
     }
+  }
+
+  const guardarSinConexion = (p) => {
+    if (tipoPago !== 'CONTADO') {
+      return setError('Sin conexión a internet solo se pueden registrar ventas al contado. Las ventas a crédito o en cuotas necesitan conexión.')
+    }
+    if (lineas.some((l) => l.cambiado)) {
+      return setError('Sin conexión a internet no se pueden cambiar precios (requiere autorización). Usa los precios de lista o espera a tener conexión.')
+    }
+    const ahora = new Date().toISOString()
+    agregarPendiente(s.usuario?.id, {
+      p: { ...p, hecha_sin_conexion: ahora },
+      total,
+      resumen: lineas.map((l) => ({ nombre: l.nombre, cantidad: l.cant })),
+    })
+    // Recibo provisional (el folio se asigna cuando la venta llega al servidor)
+    setResultado({
+      tipo: 'venta',
+      id: null,
+      folio: 'PENDIENTE',
+      fecha: ahora,
+      estado: 'COMPLETADA',
+      cliente: cliente.nombre.trim() ? { nombre: cliente.nombre.trim(), nit: cliente.nit || 'CF', telefono: cliente.telefono, direccion: cliente.direccion } : null,
+      tipo_pago: 'CONTADO',
+      cuotas: null,
+      recargo: 0,
+      total,
+      vendedor: s.usuario?.nombre,
+      notas: 'Venta registrada sin conexión. El folio se asigna al enviarla.',
+      items: lineas.map((l) => {
+        const prod = cat.productoPorId.get(l.producto_id)
+        return {
+          producto_id: l.producto_id,
+          descripcion: l.nombre,
+          marca: prod?.marca || null,
+          codigo: prod?.codigo || null,
+          precio_lista: prod?.precio_venta ?? l.precioNum,
+          cantidad: l.cant,
+          cantidad_devuelta: 0,
+          precio_unitario: l.precioNum,
+          precio_final: l.final,
+          subtotal: l.subtotal,
+        }
+      }),
+    })
+    limpiar()
+    avisar('Venta guardada sin conexión. Se enviará sola cuando vuelva el internet.', 'aviso', 7)
   }
 
   const editarCotizacion = async (id) => {
@@ -219,6 +287,31 @@ export default function Ventas({ modo = 'venta' }) {
       setError(e.message)
     }
   }
+
+  // Atajos de teclado: F2 producto · F3 cliente · F4 completar · F8 limpiar
+  const atajos = useRef({})
+  atajos.current = { completar, limpiar, hayCarrito: carrito.length > 0, guardando }
+  useEffect(() => {
+    const tecla = (e) => {
+      if (!['F2', 'F3', 'F4', 'F8'].includes(e.key)) return
+      if (document.querySelector('.fixed.inset-0.z-50')) return // hay una ventana abierta (recibo, confirmación…)
+      e.preventDefault()
+      const a = atajos.current
+      const enfocar = (sel) => {
+        const el = document.querySelector(sel)
+        if (el) {
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          el.focus()
+        }
+      }
+      if (e.key === 'F2') enfocar('input[placeholder^="Escriba el nombre o ID del producto"]')
+      if (e.key === 'F3') enfocar('input[placeholder^="Escriba el nombre, NIT o teléfono del cliente"]')
+      if (e.key === 'F4' && a.hayCarrito && !a.guardando) a.completar()
+      if (e.key === 'F8' && a.hayCarrito && window.confirm('¿Vaciar el carrito?')) a.limpiar()
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [])
 
   const tipos = [
     { v: 'CONTADO', t: 'Contado', d: 'Pago inmediato al completar la venta', on: 'border-green-500 bg-green-50', radio: 'accent-green-600' },
@@ -459,6 +552,10 @@ export default function Ventas({ modo = 'venta' }) {
           </Boton>
         )}
       </div>
+      <p className="mt-2 hidden text-center text-xs text-gray-400 md:block">
+        Atajos: <kbd className="rounded border bg-gray-50 px-1">F2</kbd> producto · <kbd className="rounded border bg-gray-50 px-1">F3</kbd> cliente ·{' '}
+        <kbd className="rounded border bg-gray-50 px-1">F4</kbd> completar · <kbd className="rounded border bg-gray-50 px-1">F8</kbd> vaciar carrito
+      </p>
 
       <Historial esCot={esCot} recarga={recarga} formato={formato} setFormato={setFormato} onEditar={editarCotizacion} autorizacion={autorizacion} onCambio={() => cat.refrescarTodo()} />
 
@@ -521,13 +618,15 @@ export function SelectorFormato({ formato, setFormato }) {
 
 // "Historial de Ventas (por Orden)" con filtros, como el sistema anterior.
 // Consulta al servidor solo el rango de fechas elegido (poco tráfico).
+const POR_PAGINA = 100
+
 function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion, onCambio }) {
   const s = useSesion()
   const cat = useCatalogo()
   const [detalle, setDetalle] = useState(null)
-  const [ok, setOk] = useState('')
   const [f, setF] = useState({ inicio: hoyISO(), fin: hoyISO(), texto: '', tipo: '', estado: '' })
   const [filas, setFilas] = useState([])
+  const [total, setTotal] = useState(0) // cuántas hay en el servidor con estos filtros
   const [cargando, setCargando] = useState(false)
   const [accion, setAccion] = useState(null)
   const [motivo, setMotivo] = useState('')
@@ -535,34 +634,73 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
   const [error, setError] = useState('')
   const [trabajando, setTrabajando] = useState(false)
 
+  // La búsqueda por cliente o folio se hace en el servidor (con una pequeña espera mientras se escribe)
+  const [texto, setTexto] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setTexto(f.texto.trim()), 350)
+    return () => clearTimeout(t)
+  }, [f.texto])
+
+  // Consulta de una página del historial (bloques de POR_PAGINA, del más reciente al más antiguo)
+  const consulta = useCallback(
+    async (desde, hasta) => {
+      const fin = new Date(`${f.fin}T00:00:00`)
+      fin.setDate(fin.getDate() + 1)
+      let q = supabase
+        .from(esCot ? 'cotizaciones' : 'ventas')
+        .select(`id, folio, fecha, total, estado, tipo_pago, notas, clientes(nombre, nit), ${esCot ? 'cotizacion_detalle(count), ventas(id, folio, estado)' : 'venta_detalle(count)'}`, { count: 'exact' })
+        .gte('fecha', new Date(`${f.inicio}T00:00:00`).toISOString())
+        .lt('fecha', fin.toISOString())
+        .order('fecha', { ascending: false })
+        .order('folio', { ascending: false })
+        .range(desde, hasta)
+      if (!esCot) q = q.eq('sucursal_id', s.sucursalId)
+      if (f.tipo) q = q.eq('tipo_pago', f.tipo)
+      if (f.estado) q = q.eq('estado', f.estado)
+      if (texto) {
+        // clientes cuyo nombre o NIT coinciden + folio que coincide
+        const patron = `%${texto.replace(/[%_,()]/g, ' ')}%`
+        const { data: cli } = await supabase.from('clientes').select('id').or(`nombre.ilike.${patron},nit.ilike.${patron},codigo.ilike.${patron}`).limit(200)
+        const ids = (cli || []).map((c) => c.id)
+        q = q.or(ids.length ? `folio.ilike.${patron},cliente_id.in.(${ids.join(',')})` : `folio.ilike.${patron}`)
+      }
+      return q
+    },
+    [esCot, f.inicio, f.fin, f.tipo, f.estado, texto, s.sucursalId],
+  )
+
   const cargar = useCallback(async () => {
     if (!s.sucursalId) return
     setCargando(true)
-    const fin = new Date(`${f.fin}T00:00:00`)
-    fin.setDate(fin.getDate() + 1)
-    let q = supabase
-      .from(esCot ? 'cotizaciones' : 'ventas')
-      .select(`id, folio, fecha, total, estado, tipo_pago, notas, clientes(nombre, nit), ${esCot ? 'cotizacion_detalle(count), ventas(id, folio, estado)' : 'venta_detalle(count)'}`)
-      .gte('fecha', new Date(`${f.inicio}T00:00:00`).toISOString())
-      .lt('fecha', fin.toISOString())
-      .order('fecha', { ascending: false })
-      .limit(300)
-    if (!esCot) q = q.eq('sucursal_id', s.sucursalId)
-    if (f.tipo) q = q.eq('tipo_pago', f.tipo)
-    if (f.estado) q = q.eq('estado', f.estado)
-    const { data, error: e } = await q
+    const { data, count, error: e } = await consulta(0, POR_PAGINA - 1)
     setFilas(e ? [] : data || [])
+    setTotal(e ? 0 : count ?? (data || []).length)
     if (e) setError(e.message)
     setCargando(false)
-  }, [esCot, f.inicio, f.fin, f.tipo, f.estado, s.sucursalId])
+  }, [consulta, s.sucursalId])
 
   useEffect(() => {
     cargar()
   }, [cargar, recarga])
 
-  const visibles = f.texto.trim()
-    ? filas.filter((x) => `${x.folio} ${x.clientes?.nombre || ''} ${x.clientes?.nit || ''}`.toLowerCase().includes(f.texto.trim().toLowerCase()))
-    : filas
+  // Trae el siguiente bloque (o todo lo que falta, para exportar a Excel)
+  const cargarMas = async (todo = false) => {
+    setCargando(true)
+    let lista = filas
+    do {
+      const { data, error: e } = await consulta(lista.length, lista.length + (todo ? 999 : POR_PAGINA - 1))
+      if (e) {
+        setError(e.message)
+        break
+      }
+      lista = [...lista, ...(data || [])]
+      if (!data?.length) break
+    } while (todo && lista.length < total)
+    setFilas(lista)
+    setCargando(false)
+  }
+
+  const visibles = filas
 
   const [recibo, setRecibo] = useState(null)
   const reimprimir = async (id) => {
@@ -584,7 +722,7 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
       } else {
         const r = await rpc('convertir_cotizacion', { p_cotizacion: accion.fila.id, p_tipo_pago: tipoConv })
         setRecibo(await cargarDocumento('venta', r.id, cat.productoPorId))
-        setOk(`✅ Cotización ${accion.fila.folio} convertida en la venta ${r.folio}. Queda en el historial como "Convertida".`)
+        avisar(`Cotización ${accion.fila.folio} convertida en la venta ${r.folio}. Queda en el historial como "Convertida".`, 'ok', 7)
       }
       setAccion(null)
       setMotivo('')
@@ -635,12 +773,13 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
             🗑️ Limpiar Filtros
           </button>
         </div>
-        <p className="mt-3 text-sm text-gray-600">{cargando ? 'Cargando…' : `Mostrando ${visibles.length} ${esCot ? 'cotizaciones' : 'órdenes'}`}</p>
+        <p className="mt-3 text-sm text-gray-600">
+          {cargando ? 'Cargando…' : `Mostrando ${visibles.length}${total > visibles.length ? ` de ${total}` : ''} ${esCot ? 'cotizaciones' : 'órdenes'}`}
+        </p>
       </div>
       {error && !accion && <div className="mb-3"><Aviso>{error}</Aviso></div>}
-      {ok && <div className="mb-3"><Aviso tipo="ok">{ok}</Aviso></div>}
       <div className="overflow-x-auto">
-        <Tabla className="w-full">
+        <Tabla className="w-full" exportar={esCot ? 'Cotizaciones' : 'Ventas'} prepararExportacion={() => total > filas.length && cargarMas(true)}>
           <thead className="bg-gray-100">
             <tr>
               <th className={claseTh}>{esCot ? 'No.' : 'ID Venta'}</th>
@@ -718,6 +857,13 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
           </tbody>
         </Tabla>
       </div>
+      {!cargando && total > filas.length && (
+        <div className="mt-4 text-center">
+          <Boton variante="secundario" onClick={() => cargarMas()}>
+            Cargar más ({total - filas.length} restantes)
+          </Boton>
+        </div>
+      )}
 
       <ModalRecibo doc={recibo} onCerrar={() => setRecibo(null)} formato={formato} setFormato={setFormato} />
       <DetalleDocumento

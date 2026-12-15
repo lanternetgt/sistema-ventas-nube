@@ -60,10 +60,16 @@ export function aplicarMarca(neg) {
     display: 'standalone',
     background_color: '#f1f5f9',
     theme_color: color,
-    icons: [
-      { src: icono, sizes: '192x192', purpose: 'any' },
-      { src: icono, sizes: '512x512', purpose: 'any' },
-    ],
+    // Con logo propio se usa el logo; si no, los íconos PNG del sistema (Chrome los pide para instalar)
+    icons: neg.logo_url
+      ? [
+          { src: icono, sizes: '192x192', purpose: 'any' },
+          { src: icono, sizes: '512x512', purpose: 'any' },
+        ]
+      : [
+          { src: new URL('./icono-192.png', window.location.href).href, sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: new URL('./icono-512.png', window.location.href).href, sizes: '512x512', type: 'image/png', purpose: 'any' },
+        ],
   }
   let m = document.querySelector('link[rel="manifest"]')
   if (!m) {

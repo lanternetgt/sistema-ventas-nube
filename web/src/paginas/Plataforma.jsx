@@ -8,6 +8,7 @@ import { Fondo } from '../componentes/Layout'
 import { prepararImagen } from '../lib/imagenes'
 import Tabla from '../componentes/Tabla'
 import { fechaHora } from '../lib/formato'
+import { SeguridadCuenta } from '../componentes/Mfa'
 
 // Panel del dueño de la plataforma: alta de negocios y su primer administrador.
 export default function Plataforma() {
@@ -111,6 +112,7 @@ function Panel() {
         <h1 className="text-xl font-semibold">Plataforma — negocios</h1>
         <Boton variante="secundario" onClick={s.salir}>Salir</Boton>
       </div>
+      <SeguridadCuenta />
       <Tarjeta titulo="Nuevo negocio">
         <div className="grid gap-3 sm:grid-cols-3">
           <Campo etiqueta="Código (va en el enlace)" ayuda="ej. ferreteria-bethesda"><Input value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} /></Campo>

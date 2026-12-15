@@ -3,6 +3,9 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ProveedorSesion, useSesion } from './lib/sesion'
 import { ProveedorCatalogo } from './lib/catalogo'
 import Layout from './componentes/Layout'
+import Inactividad from './componentes/Inactividad'
+import { VerificarMfa } from './componentes/Mfa'
+import Avisos from './componentes/Avisos'
 import { Aviso, Boton, Cargando } from './componentes/ui'
 import Login from './paginas/Login'
 import Inicio from './paginas/Inicio'
@@ -15,6 +18,7 @@ import Usuarios from './paginas/Usuarios'
 import Plataforma from './paginas/Plataforma'
 import { CuentasCredito, EstadoCuenta, PagosCredito } from './paginas/Credito'
 import Gastos from './paginas/Gastos'
+import Caja from './paginas/Caja'
 import { CrearEnvio, GestionEnvios } from './paginas/Envios'
 
 // El resumen usa chart.js: se descarga solo al abrir esa pantalla
@@ -56,6 +60,7 @@ function Rutas() {
           <Route path="envios" element={<Protegida permiso="envios.ver" modulo="envios"><GestionEnvios /></Protegida>} />
           <Route path="envios/nuevo" element={<Protegida permiso="envios.gestionar" modulo="envios"><CrearEnvio /></Protegida>} />
           <Route path="gastos" element={<Protegida permiso="gastos.ver" modulo="gastos"><Gastos /></Protegida>} />
+          <Route path="caja" element={<Protegida permiso="caja.corte"><Caja /></Protegida>} />
           <Route path="reportes" element={<Protegida permiso="reportes.ver"><Suspense fallback={<Cargando />}><Reportes /></Suspense></Protegida>} />
           <Route path="usuarios" element={<Protegida permiso="usuarios.gestionar"><Usuarios /></Protegida>} />
           <Route path="configuracion" element={<Protegida permiso="config.editar"><Configuracion /></Protegida>} />
@@ -66,15 +71,26 @@ function Rutas() {
   )
 }
 
+// Antes de cualquier pantalla: si la cuenta tiene verificación en dos pasos, pedir el código
+function Puerta({ children }) {
+  const s = useSesion()
+  if (s.autenticado && s.requiereMfa && !s.cargando) return <VerificarMfa />
+  return children
+}
+
 export default function App() {
   return (
     <ProveedorSesion>
-      <HashRouter>
-        <Routes>
-          <Route path="/plataforma" element={<Plataforma />} />
-          <Route path="/*" element={<Rutas />} />
-        </Routes>
-      </HashRouter>
+      <Inactividad />
+      <Avisos />
+      <Puerta>
+        <HashRouter>
+          <Routes>
+            <Route path="/plataforma" element={<Plataforma />} />
+            <Route path="/*" element={<Rutas />} />
+          </Routes>
+        </HashRouter>
+      </Puerta>
     </ProveedorSesion>
   )
 }

@@ -145,7 +145,7 @@ export default function Inventario() {
 
         {filas.length > 0 ? (
           <div className="overflow-x-auto">
-            <Tabla className="w-full" alOrdenar={(c, dir) => setOrdenado(dir !== 0)}>
+            <Tabla className="w-full" exportar="Inventario" prepararExportacion={() => { const antes = ordenado; setOrdenado(true); return () => setOrdenado(antes) }} alOrdenar={(c, dir) => setOrdenado(dir !== 0)}>
               <thead className="bg-gray-100">
                 <tr>
                   <th className="px-4 py-3 text-left">Código</th>
@@ -440,7 +440,7 @@ function Kardex({ producto, onCerrar }) {
         <p className="text-gray-500">Cargando…</p>
       ) : (
         <div className="max-h-[60vh] overflow-y-auto">
-          <Tabla className="w-full text-sm">
+          <Tabla className="w-full text-sm" exportar="Kardex">
             <thead className="sticky top-0 bg-white text-left text-xs uppercase text-gray-500">
               <tr>
                 <th className="py-2">Fecha</th>

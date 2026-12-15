@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useSesion } from '../lib/sesion'
 import { useCatalogo } from '../lib/catalogo'
 import { intentarSalir } from '../lib/salida'
+import Conexion from './Conexion'
 
 // Mismo menú, íconos, colores y descripciones del sistema anterior (dynamic-nav.js e index.html).
 // Cada opción aparece solo si el rol tiene el permiso y el módulo está activo para el negocio.
@@ -61,6 +62,11 @@ export const MENU = [
     a: '/gastos', texto: 'Gastos', icono: '💸', permiso: 'gastos.ver', modulo: 'gastos', desc: 'Registro de gastos operativos y estadísticas', colorIcono: 'text-red-500',
     activo: 'bg-gradient-to-r from-red-500 to-pink-600 text-white shadow-md',
     inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-red-300 hover:shadow-md hover:bg-gradient-to-r hover:from-red-50 hover:to-pink-50',
+  },
+  {
+    a: '/caja', texto: 'Caja', icono: '💵', permiso: 'caja.corte', desc: 'Corte de caja: efectivo esperado contra contado', colorIcono: 'text-emerald-500',
+    activo: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md',
+    inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-emerald-300 hover:shadow-md hover:bg-gradient-to-r hover:from-emerald-50 hover:to-teal-50',
   },
   {
     a: '/productos', texto: 'Productos', icono: '🔧', permiso: 'productos.editar', desc: 'Mantenimiento de productos y precios', colorIcono: 'text-orange-500',
@@ -444,6 +450,7 @@ export default function Layout() {
           />
         </div>
       )}
+      <Conexion />
       <main className="mx-auto max-w-7xl px-4 py-4 sm:py-4">
         {!esInicio && (
           <div className="se-desvanece">

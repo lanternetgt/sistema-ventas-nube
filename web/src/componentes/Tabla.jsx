@@ -1,4 +1,5 @@
-import { Children, Fragment, cloneElement, isValidElement, useState } from 'react'
+import { Children, Fragment, cloneElement, isValidElement, useRef, useState } from 'react'
+import { useSesion } from '../lib/sesion'
 
 /**
  * <Tabla> se usa igual que <table>. Agrega una sola cosa: al hacer clic en un
@@ -14,9 +15,16 @@ import { Children, Fragment, cloneElement, isValidElement, useState } from 'reac
  *
  * alOrdenar(col, dir) (opcional): avisa a la página cuando cambia el orden (dir 0 = original);
  * sirve, por ejemplo, para mostrar todas las filas si la tabla tenía un "Mostrar más".
+ *
+ * exportar="Nombre" (opcional): muestra un botón "Excel" que descarga la tabla tal como se ve.
+ * prepararExportacion() (opcional): se llama antes de exportar (p. ej. para mostrar todas las filas).
+ * movil="tabla" (opcional): en celulares no convertir las filas en tarjetas.
  */
-export default function Tabla({ children, alOrdenar, ...props }) {
+export default function Tabla({ children, alOrdenar, exportar, prepararExportacion, movil = 'tarjetas', className = '', ...props }) {
   const [orden, setOrden] = useState({ col: null, dir: 0 }) // dir: 1 asc, -1 desc, 0 original
+  const ref = useRef(null)
+  const sesion = useSesion()
+  const [exportando, setExportando] = useState('')
 
   const partes = Children.toArray(children)
   const thead = partes.find((p) => isValidElement(p) && p.type === 'thead')
@@ -34,6 +42,34 @@ export default function Tabla({ children, alOrdenar, ...props }) {
       vistos.delete('')
       if (vistos.size > 1) ordenable.add(c)
     }
+  }
+
+  // Nombre de cada columna, para mostrarlo junto al valor cuando la tabla se ve como tarjetas en el celular
+  const etiquetas = thead ? celdasEncabezado(thead).map((th) => texto(th.props.children).replace(/\s+/g, ' ').trim()) : []
+  const conEtiquetas = (fila) => {
+    if (movil !== 'tarjetas' || !etiquetas.length) return fila
+    const poner = (tr) => {
+      let c = 0
+      const celdas = Children.toArray(tr.props.children).map((td) => {
+        if (!isValidElement(td)) return td
+        const et = etiquetas[c++]
+        return et && !td.props.colSpan ? cloneElement(td, { 'data-etiqueta': et }) : td
+      })
+      return cloneElement(tr, {}, ...celdas)
+    }
+    if (isValidElement(fila) && fila.type === 'tr') return poner(fila)
+    if (isValidElement(fila) && fila.type === Fragment) {
+      let hecho = false
+      const hijos = Children.toArray(fila.props.children).map((h) => {
+        if (!hecho && isValidElement(h) && h.type === 'tr') {
+          hecho = true
+          return poner(h)
+        }
+        return h
+      })
+      return cloneElement(fila, {}, ...hijos)
+    }
+    return fila
   }
 
   const clic = (c) => {
@@ -78,13 +114,61 @@ export default function Tabla({ children, alOrdenar, ...props }) {
   const cuerpo = partes.map((p) => {
     if (p === thead) return nuevoThead
     if (isValidElement(p) && p.type === 'tbody') {
-      const hijos = trozos(p.props.children).map((h) => (Array.isArray(h) ? ordenarLista(h) : h))
+      const hijos = trozos(p.props.children).map((h) => (Array.isArray(h) ? ordenarLista(h).map(conEtiquetas) : h))
       return cloneElement(p, {}, ...hijos)
     }
     return p
   })
 
-  return <table {...props}>{cuerpo}</table>
+  const tabla = (
+    <table ref={ref} className={`${className} ${movil === 'tarjetas' ? 'tabla-tarjetas' : ''}`} {...props}>
+      {cuerpo}
+    </table>
+  )
+  if (!exportar) return tabla
+
+  const aExcel = async () => {
+    setExportando('Preparando…')
+    try {
+      let deshacer
+      try {
+        if (prepararExportacion) {
+          deshacer = await prepararExportacion() // puede devolver una función para dejar la tabla como estaba
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) // esperar a que se dibujen todas las filas
+        }
+        const { exportarTablaExcel } = await import('../lib/excel')
+        const n = await exportarTablaExcel(ref.current, exportar, sesion?.moneda || 'Q')
+        setExportando(`✔ ${n} fila(s) exportada(s)`)
+      } finally {
+        if (typeof deshacer === 'function') deshacer()
+      }
+    } catch (e) {
+      setExportando(e.message)
+    }
+    setTimeout(() => setExportando(''), 3500)
+  }
+  return (
+    <>
+      <div className="mb-2 flex items-center justify-end gap-2">
+        {exportando && <span className="text-xs text-gray-500">{exportando}</span>}
+        <button
+          type="button"
+          onClick={aExcel}
+          disabled={exportando === 'Preparando…'}
+          title="Descargar esta tabla en Excel (con el orden y los filtros que ves)"
+          className="inline-flex items-center gap-1 rounded-lg border border-green-200 bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700 transition-colors hover:bg-green-100 disabled:opacity-60"
+        >
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+            <path d="m9 13 4 5M13 13l-4 5" />
+          </svg>
+          Excel
+        </button>
+      </div>
+      {tabla}
+    </>
+  )
 }
 
 // Partes del <tbody>: las listas (.map) quedan como arreglos; lo demás, como elementos sueltos.

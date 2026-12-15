@@ -742,7 +742,7 @@ function HistorialEnvios({ formato, setFormato, puedeCancelar, recarga = 0, titu
         <div className="py-8 text-center text-gray-500">No hay envíos registrados</div>
       ) : (
         <div className="overflow-x-auto">
-          <Tabla className="w-full">
+          <Tabla className="w-full" exportar="Envíos">
             <thead className="bg-gray-100">
               <tr>
                 {['ID Envío', 'Venta', 'Cliente', 'Estado', 'Hora Salida', 'Hora Entrega', 'Vehículo', 'Costo', 'Creación', 'Acciones'].map((t) => (

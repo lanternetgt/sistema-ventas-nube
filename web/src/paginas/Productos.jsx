@@ -44,7 +44,7 @@ export default function Productos() {
           <span className="text-sm text-gray-500">{cat.productosActivos.length} productos activos</span>
         </div>
         <div className="overflow-x-auto">
-          <Tabla className="w-full text-sm" alOrdenar={(c, dir) => setTodos(dir !== 0)}>
+          <Tabla className="w-full text-sm" exportar="Productos" prepararExportacion={() => { const antes = todos; setTodos(true); return () => setTodos(antes) }} alOrdenar={(c, dir) => setTodos(dir !== 0)}>
             <thead className="bg-gray-100 text-left text-sm text-gray-600">
               <tr>
                 <th className="py-2">Código</th>

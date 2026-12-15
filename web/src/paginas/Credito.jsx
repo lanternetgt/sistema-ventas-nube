@@ -11,6 +11,7 @@ import { SelectorFormato } from './Ventas'
 import Autocompletar, { Resaltar } from '../componentes/Autocompletar'
 import { Aviso, Boton, Campo, Cargando, Input, Modal, Select, Seccion, Tarjeta, claseTd, claseTh } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
+import { avisar } from '../componentes/Avisos'
 
 // ---------------------------------------------------------------------------
 // Utilidades comunes
@@ -145,7 +146,7 @@ export function CuentasCredito() {
       >
         <Aviso>{error}</Aviso>
         <div className="overflow-x-auto rounded-lg border">
-          <Tabla className="w-full">
+          <Tabla className="w-full" exportar="Cuentas de crédito">
             <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="px-6 py-3 text-left font-medium">Cliente</th>
@@ -373,7 +374,7 @@ export function PagosCredito() {
 
       <Tarjeta titulo="Últimos pagos registrados">
         <div className="overflow-x-auto">
-          <Tabla className="w-full">
+          <Tabla className="w-full" exportar="Pagos de crédito">
             <thead className="bg-gray-100">
               <tr>
                 <th className={claseTh}>Pago</th><th className={claseTh}>Fecha</th><th className={claseTh}>Cliente</th>
@@ -420,7 +421,6 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
   const [referencia, setReferencia] = useState('')
   const [notas, setNotas] = useState('')
   const [error, setError] = useState('')
-  const [ok, setOk] = useState('')
   const [guardando, setGuardando] = useState(false)
 
   const cargarEc = useCallback(() => rpc('estado_cuenta', { p_cliente: cuenta.cliente_id, p_desde: null }).then(setEc).catch((e) => setError(e.message)), [cuenta.cliente_id])
@@ -436,7 +436,6 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
 
   const registrar = async () => {
     setError('')
-    setOk('')
     const m = numero(monto)
     if (m <= 0) return setError('Escribe el monto del pago.')
     if (m > saldo + 0.001) return setError(`El pago no puede ser mayor que la deuda (${dinero(saldo, s.moneda)}).`)
@@ -452,7 +451,7 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
         ec.cliente, saldo, r.saldo_nuevo, s.usuario?.nombre, s.moneda,
       )
       imprimir(doc, s.negocio, formato)
-      setOk(`Pago ${r.folio} registrado por ${dinero(m, s.moneda)}. Saldo nuevo: ${dinero(r.saldo_nuevo, s.moneda)}.`)
+      avisar(`Pago ${r.folio} registrado por ${dinero(m, s.moneda)}. Saldo nuevo: ${dinero(r.saldo_nuevo, s.moneda)}.`, 'ok', 6)
       setMonto(''); setReferencia(''); setNotas(''); setMarcadas([])
       cargarEc()
       onListo()
@@ -537,7 +536,6 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
             </div>
             <Campo etiqueta="Notas"><Input value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Opcional" /></Campo>
             <Aviso>{error}</Aviso>
-            <Aviso tipo="ok">{ok}</Aviso>
             <button
               onClick={registrar}
               disabled={guardando || !saldo || !s.puede('credito.abonar')}
@@ -657,7 +655,7 @@ export function EstadoCuenta() {
 
         <Seccion titulo="Ventas al crédito">
           <div className="overflow-x-auto">
-            <Tabla className="w-full">
+            <Tabla className="w-full" exportar="Estado de cuenta - ventas">
               <thead className="bg-gray-100"><tr>
                 <th className={claseTh}>Venta</th><th className={claseTh}>Fecha</th><th className={claseTh}>Vence</th><th className={claseTh}>Total</th>
                 <th className={claseTh}>Abonado</th><th className={claseTh}>Saldo</th><th className={claseTh}>Estado</th><th className={claseTh}></th>
@@ -686,7 +684,7 @@ export function EstadoCuenta() {
 
         <Seccion titulo="Historial de Pagos">
           <div className="overflow-x-auto">
-            <Tabla className="w-full">
+            <Tabla className="w-full" exportar="Estado de cuenta - abonos">
               <thead className="bg-gray-100"><tr>
                 <th className={claseTh}>Pago</th><th className={claseTh}>Fecha</th><th className={claseTh}>Monto</th><th className={claseTh}>Forma</th>
                 <th className={claseTh}>Aplicado a</th><th className={claseTh}>Recibió</th><th className={claseTh}></th>

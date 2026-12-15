@@ -9,6 +9,15 @@ create schema if not exists auth;
 create table if not exists auth.users (id uuid primary key, email text unique, encrypted_password text);
 create or replace function auth.uid() returns uuid language sql stable as
 $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+-- auth.jwt(): en las pruebas el nivel de verificación ('aal1'/'aal2') se indica con request.jwt.claim.aal
+create or replace function auth.jwt() returns jsonb language sql stable as
+$$ select jsonb_build_object('sub', current_setting('request.jwt.claim.sub', true),
+                             'aal', coalesce(nullif(current_setting('request.jwt.claim.aal', true), ''), 'aal1')) $$;
+-- Factores de verificación en dos pasos (en Supabase los maneja el servicio de autenticación)
+create table if not exists auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(), user_id uuid not null, friendly_name text,
+  factor_type text not null default 'totp', status text not null default 'unverified');
+grant execute on function auth.jwt() to anon, authenticated;
 grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
 grant usage on schema public to anon, authenticated;

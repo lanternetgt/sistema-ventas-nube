@@ -571,4 +571,105 @@ do $$ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 24. superadmin con verificación en dos pasos
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');
+do $$ begin
+  assert public.es_superadmin(), 'sin factor: superadmin normal';
+  insert into auth.mfa_factors (user_id, status) values ('00000000-0000-0000-0000-0000000000ff', 'verified');
+  assert not public.es_superadmin(), 'con factor y sesión aal1 NO debe ser superadmin';
+  perform set_config('request.jwt.claim.aal', 'aal2', false);
+  assert public.es_superadmin(), 'con factor y sesión aal2 sí es superadmin';
+  perform set_config('request.jwt.claim.aal', '', false);
+  delete from auth.mfa_factors where user_id = '00000000-0000-0000-0000-0000000000ff';
+  raise notice 'OK 24  superadmin: con verificación en dos pasos activa, sin el código no administra nada';
+end $$;
+
+-- -------------------------------------------------- 25. corte de caja
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare
+  suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+  prod uuid := (select id from productos where negocio_id = public.mi_negocio() and nombre like 'Cemento%' limit 1);
+  p jsonb; r jsonb; esp numeric; v jsonb; g uuid;
+begin
+  p := public.corte_preview(suc);
+  esp := 100 + (p->>'ventas_efectivo')::numeric + (p->>'abonos_efectivo')::numeric
+             - (p->>'gastos_efectivo')::numeric - (p->>'devoluciones')::numeric - (p->>'anulaciones')::numeric;
+  assert (p->>'ventas_efectivo')::numeric > 0, 'el primer corte toma las ventas en efectivo de hoy: ' || p::text;
+  r := public.registrar_corte(jsonb_build_object('sucursal_id', suc, 'fondo_inicial', 100, 'contado', esp + 5, 'queda_en_caja', 100));
+  assert (r->>'esperado')::numeric = esp and (r->>'diferencia')::numeric = 5 and r->>'folio' = 'CC0001', r::text;
+
+  -- el siguiente corte empieza donde terminó el anterior y sugiere el fondo que quedó
+  p := public.corte_preview(suc);
+  assert (p->>'ventas_efectivo')::numeric = 0 and (p->>'fondo_sugerido')::numeric = 100, p::text;
+end $$;
+do $$
+declare
+  suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+  prod uuid := (select id from productos where negocio_id = public.mi_negocio() and nombre like 'Cemento%' limit 1);
+  p jsonb; r jsonb; v jsonb; g uuid;
+begin
+  -- una venta en efectivo, una con tarjeta y un gasto en efectivo después del corte
+  v := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'metodo_pago', 'EFECTIVO',
+         'items', jsonb_build_array(jsonb_build_object('producto_id', prod, 'cantidad', 1))));
+  perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'metodo_pago', 'TARJETA',
+         'items', jsonb_build_array(jsonb_build_object('producto_id', prod, 'cantidad', 1))));
+  insert into gastos (negocio_id, sucursal_id, categoria_id, monto, concepto)
+  values (public.mi_negocio(), suc, (select id from categorias_gasto where negocio_id = public.mi_negocio() limit 1), 7, 'Agua pura')
+  returning id into g;
+  p := public.corte_preview(suc);
+  assert (p->>'ventas_efectivo')::numeric = (v->>'total')::numeric and (p->>'n_ventas')::int = 1, 'solo la venta en efectivo: ' || p::text;
+  assert (p->>'gastos_efectivo')::numeric = 7, 'gasto en efectivo';
+  assert (p->'otros_metodos'->>'TARJETA')::numeric = (v->>'total')::numeric, 'tarjeta aparte: ' || p::text;
+
+  -- no se puede dejar en caja más de lo contado
+  begin
+    perform public.registrar_corte(jsonb_build_object('sucursal_id', suc, 'fondo_inicial', 100, 'contado', 50, 'queda_en_caja', 60));
+    raise exception 'debía rechazar';
+  exception when raise_exception then
+    if sqlerrm = 'debía rechazar' then raise; end if;
+  end;
+  r := public.registrar_corte(jsonb_build_object('sucursal_id', suc, 'fondo_inicial', 100, 'contado', 100 + (v->>'total')::numeric - 7, 'queda_en_caja', 100));
+  assert (r->>'diferencia')::numeric = 0 and r->>'folio' = 'CC0002', r::text;
+  assert (select count(*) from public.lista_cortes(suc)) = 2;
+  raise notice 'OK 25  corte de caja: esperado = fondo + efectivo − gastos; tarjeta aparte; CC0002 cuadra exacto';
+end $$;
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');  -- vendedor sin permiso de caja
+set role authenticated;
+do $$ begin
+  begin
+    perform public.corte_preview((select sucursal_id from usuarios where id = auth.uid()));
+    raise exception 'el vendedor no debía ver la caja';
+  exception when insufficient_privilege then null;
+  end;
+  assert (select count(*) from cortes_caja) = 0, 'el vendedor no ve los cortes';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 26. venta sin conexión: nunca se duplica
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare
+  suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+  prod uuid := (select id from productos where negocio_id = public.mi_negocio() and nombre like 'Cemento%' limit 1);
+  loc uuid := gen_random_uuid();
+  stock0 numeric; v1 jsonb; v2 jsonb; p jsonb;
+begin
+  select cantidad into stock0 from stock where producto_id = prod and sucursal_id = suc;
+  p := jsonb_build_object('sucursal_id', suc, 'id_local', loc, 'hecha_sin_conexion', now() - interval '20 minutes',
+         'metodo_pago', 'EFECTIVO', 'items', jsonb_build_array(jsonb_build_object('producto_id', prod, 'cantidad', 1)));
+  v1 := public.registrar_venta(p);
+  v2 := public.registrar_venta(p);   -- reintento: la conexión se cortó y se volvió a enviar
+  assert v1->>'id' = v2->>'id' and v2->>'folio' = v1->>'folio' and (v2->>'repetida')::boolean, 'debía devolver la misma venta: ' || v2::text;
+  assert (select count(*) from ventas where id_local = loc) = 1, 'venta duplicada';
+  assert (select cantidad from stock where producto_id = prod and sucursal_id = suc) = stock0 - 1, 'el stock se descontó dos veces';
+  assert (select hecha_sin_conexion from ventas where id = (v1->>'id')::uuid) < now(), 'hora real de la venta';
+  raise notice 'OK 26  venta sin conexión % enviada dos veces: una sola venta y un solo descuento de stock', v1->>'folio';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

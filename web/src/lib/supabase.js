@@ -22,6 +22,9 @@ export class ErrorSistema extends Error {
     this.hint = hint
     this.code = code
   }
+  get sinConexion() {
+    return this.code === 'SIN_CONEXION'
+  }
   get requiereAutorizacion() {
     return this.hint === 'requiere_autorizacion'
   }
@@ -30,8 +33,12 @@ export class ErrorSistema extends Error {
 export function convertirError(error) {
   if (error instanceof ErrorSistema) return error
   let msg = error?.message || 'Ocurrió un error inesperado'
-  if (/Failed to fetch|NetworkError/i.test(msg)) msg = 'Sin conexión a internet o el servidor no responde.'
+  let code = error?.code
+  if (/Failed to fetch|NetworkError|Load failed|network/i.test(msg) || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    msg = 'Sin conexión a internet o el servidor no responde.'
+    code = 'SIN_CONEXION'
+  }
   if (error?.code === '23505') msg = 'Ya existe un registro con ese código o nombre.'
   if (/JWT expired/i.test(msg)) msg = 'La sesión expiró. Vuelve a iniciar sesión.'
-  return new ErrorSistema(msg, { hint: error?.hint, code: error?.code })
+  return new ErrorSistema(msg, { hint: error?.hint, code })
 }

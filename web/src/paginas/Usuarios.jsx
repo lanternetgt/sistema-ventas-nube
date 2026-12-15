@@ -36,7 +36,7 @@ export default function Usuarios() {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Tarjeta titulo="Usuarios" className="lg:col-span-2" acciones={<Boton onClick={() => setEditar({ nuevo: true, usuario: '', nombre: '', password: '', rol_id: roles.find((r) => r.nombre === 'Vendedor')?.id || '', sucursal_id: s.sucursalId, todas_sucursales: false, activo: true })}>+ Nuevo usuario</Boton>}>
-        <Tabla className="w-full text-sm">
+        <Tabla className="w-full text-sm" exportar="Usuarios">
           <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="py-2">Usuario</th><th>Nombre</th><th>Rol</th><th>Sucursal</th><th>Estado</th><th /></tr></thead>
           <tbody>
             {usuarios.map((u) => (

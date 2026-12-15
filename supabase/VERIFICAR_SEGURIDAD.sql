@@ -1,0 +1,75 @@
+-- =====================================================================
+--  VERIFICAR SEGURIDAD — solo lectura, no cambia nada.
+--  Supabase → SQL Editor → pega todo → "Run". Revisa la columna "estado":
+--  ✅ bien · ⚠️ revisar · ❌ corregir
+-- =====================================================================
+create or replace function pg_temp.verificar_seguridad()
+returns table (chequeo text, estado text, detalle text) language plpgsql as $$
+declare r record; n int; hay_storage boolean;
+begin
+  -- 1) Todas las tablas del sistema con seguridad por filas (RLS) activa
+  select count(*) into n from pg_tables t
+   where t.schemaname = 'public' and t.tablename not like '\_%' and not t.rowsecurity;
+  return query select 'RLS activa en todas las tablas'::text,
+    case when n = 0 then '✅' else '❌' end,
+    case when n = 0 then 'Cada negocio solo ve sus datos' else n || ' tabla(s) sin RLS: ' ||
+      (select string_agg(tablename, ', ') from pg_tables where schemaname = 'public' and tablename not like '\_%' and not rowsecurity) end;
+
+  -- 2) Funciones con privilegios elevados que fijan search_path (evita suplantación de funciones)
+  select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and p.prosecdef
+     and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%');
+  return query select 'Funciones SECURITY DEFINER con search_path'::text,
+    case when n = 0 then '✅' else '⚠️' end,
+    case when n = 0 then 'Todas fijan search_path' else n || ' función(es) sin search_path' end;
+
+  -- 3) Tabla auxiliar de la migración eliminada
+  return query select 'Tabla temporal de migración borrada'::text,
+    case when to_regclass('public._migracion') is null then '✅' else '⚠️' end,
+    case when to_regclass('public._migracion') is null then 'No quedó la tabla _migracion' else 'Ejecuta: drop table public._migracion;' end;
+
+  -- 4) Respaldo por negocio (lo controla el superadmin)
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'negocios' and column_name = 'respaldo_habilitado') then
+    return query select 'Respaldo por negocio'::text, 'ℹ️'::text,
+      coalesce((select string_agg(codigo || case when respaldo_habilitado then ' (permitido)' else ' (bloqueado)' end, ', ' order by codigo) from public.negocios), '-');
+  end if;
+
+  -- 5) Superadmin con verificación en dos pasos
+  if to_regclass('auth.mfa_factors') is not null then
+    select count(*) into n from public.superadmins s
+     where not exists (select 1 from auth.mfa_factors f where f.user_id = s.user_id and f.status = 'verified');
+    return query select 'Superadmin con verificación en dos pasos'::text,
+      case when n = 0 then '✅' else '⚠️' end,
+      case when n = 0 then 'Activa' else 'Actívala en el panel de Plataforma → Seguridad de tu cuenta' end;
+  end if;
+
+  -- 6) Almacenamiento de fotos y logos
+  hay_storage := to_regclass('storage.buckets') is not null;
+  if hay_storage then
+    for r in execute $q$
+      select b.id, b.public, b.file_size_limit,
+             (select count(*) from pg_policies p where p.schemaname = 'storage' and p.tablename = 'objects'
+                and p.policyname like b.id || ':%') as politicas
+        from storage.buckets b where b.id in ('entregas', 'marcas') order by b.id $q$
+    loop
+      if r.id = 'entregas' then
+        return query select 'Fotos de entrega (privadas)'::text,
+          case when not r.public and r.politicas >= 3 then '✅' else '❌' end,
+          'público: ' || r.public || ', límite: ' || coalesce((r.file_size_limit / 1024)::text || ' KB', 'sin límite') || ', reglas: ' || r.politicas || ' de 3';
+      else
+        return query select 'Logos y fondos (públicos, solo el superadmin sube)'::text,
+          case when r.politicas >= 3 then '✅' else '⚠️' end, 'reglas: ' || r.politicas;
+      end if;
+    end loop;
+    -- La regla de borrado usa owner_id (columna actual de Supabase Storage)
+    return query select 'Regla "borrar foto huérfana" compatible'::text,
+      case when exists (select 1 from information_schema.columns where table_schema = 'storage' and table_name = 'objects' and column_name = 'owner_id') then '✅' else '❌' end,
+      'storage.objects.owner_id';
+  end if;
+
+  -- 7) Registro público desactivado (se revisa en el panel, no por SQL)
+  return query select 'Registro público de usuarios'::text, 'ℹ️'::text,
+    'Revisa en Authentication → Sign In / Providers que "Allow new users to sign up" esté DESACTIVADO';
+end $$;
+
+select * from pg_temp.verificar_seguridad();
