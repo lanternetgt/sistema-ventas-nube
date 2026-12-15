@@ -24,6 +24,7 @@ import { CrearEnvio, GestionEnvios } from './paginas/Envios'
 
 // El resumen usa chart.js: se descarga solo al abrir esa pantalla
 const Reportes = lazy(() => import('./paginas/Reportes'))
+const Estadisticas = lazy(() => import('./paginas/Estadisticas'))
 
 function Protegida({ permiso, modulo, children }) {
   const s = useSesion()
@@ -64,6 +65,7 @@ function Rutas() {
           <Route path="clientes" element={<Protegida permiso="clientes.ver"><Clientes /></Protegida>} />
           <Route path="caja" element={<Protegida permiso="caja.corte"><Caja /></Protegida>} />
           <Route path="reportes" element={<Protegida permiso="reportes.ver"><Suspense fallback={<Cargando />}><Reportes /></Suspense></Protegida>} />
+          <Route path="estadisticas" element={<Protegida permiso="reportes.ver"><Suspense fallback={<Cargando />}><Estadisticas /></Suspense></Protegida>} />
           <Route path="usuarios" element={<Protegida permiso="usuarios.gestionar"><Usuarios /></Protegida>} />
           <Route path="configuracion" element={<Protegida permiso="config.editar"><Configuracion /></Protegida>} />
           <Route path="*" element={<Navigate to="/" replace />} />

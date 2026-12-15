@@ -857,4 +857,30 @@ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 30. estadísticas con PEPS/FIFO global
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        pr uuid; r jsonb; v1 jsonb; v2 jsonb; i1 numeric; i2 numeric; t0 timestamptz := now() - interval '1 minute';
+begin
+  -- dos lotes: 10 a Q1 y luego 10 a Q2
+  r := public.registrar_compra(jsonb_build_object('sucursal_id', suc, 'items', jsonb_build_array(
+         jsonb_build_object('producto', jsonb_build_object('nombre', 'Producto FIFO'), 'cantidad', 10, 'costo', 1, 'precio_venta', 5))));
+  pr := (select id from productos where nombre = 'Producto FIFO');
+  perform public.registrar_compra(jsonb_build_object('sucursal_id', suc, 'items', jsonb_build_array(
+         jsonb_build_object('producto_id', pr, 'cantidad', 10, 'costo', 2))));
+  -- ventas de 8 y 7: la primera consume 8 del lote 1; la segunda 2 del lote 1 y 5 del lote 2
+  v1 := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 8))));
+  perform pg_sleep(0.01);
+  v2 := public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 7))));
+  r := public.estadisticas_ventas(t0, now() + interval '1 minute');
+  select (l->>'inv')::numeric into i1 from jsonb_array_elements(r->'lineas') l where l->>'f' = v1->>'folio';
+  select (l->>'inv')::numeric into i2 from jsonb_array_elements(r->'lineas') l where l->>'f' = v2->>'folio';
+  assert i1 = 8 and i2 = 12, format('FIFO global: %s y %s', i1, i2);
+  assert r->'productos'->(pr::text)->>'n' = 'Producto FIFO', 'nombres';
+  raise notice 'OK 30 estadísticas: FIFO global (8 a Q1 = Q8; 2 a Q1 + 5 a Q2 = Q12)';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

@@ -39,6 +39,11 @@ export const MENU = [
     inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-purple-300 hover:shadow-md hover:bg-gradient-to-r hover:from-purple-50 hover:to-violet-50',
   },
   {
+    a: '/estadisticas', texto: 'Estadísticas', icono: '🏆', permiso: 'reportes.ver', desc: 'Mejores clientes y productos destacados', colorIcono: 'text-rose-500',
+    activo: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-md',
+    inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-rose-300 hover:shadow-md hover:bg-gradient-to-r hover:from-rose-50 hover:to-pink-50',
+  },
+  {
     a: '/cotizaciones', texto: 'Cotizaciones', icono: '📄', permiso: 'cotizaciones.ver', modulo: 'cotizaciones', desc: 'Crear y gestionar cotizaciones', colorIcono: 'text-teal-500',
     activo: 'bg-gradient-to-r from-teal-500 to-cyan-600 text-white shadow-md',
     inactivo: 'bg-white text-gray-700 border border-gray-200 shadow-sm hover:border-teal-300 hover:shadow-md hover:bg-gradient-to-r hover:from-teal-50 hover:to-cyan-50',

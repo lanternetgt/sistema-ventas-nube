@@ -149,23 +149,7 @@ export default function Tabla({ children, alOrdenar, exportar, prepararExportaci
   }
   return (
     <>
-      <div className="mb-2 flex items-center justify-end gap-2">
-        {exportando && <span className="text-xs text-gray-500">{exportando}</span>}
-        <button
-          type="button"
-          onClick={aExcel}
-          disabled={exportando === 'Preparando…'}
-          title="Descargar esta tabla en Excel (con el orden y los filtros que ves)"
-          className="inline-flex items-center gap-1 rounded-lg border border-green-200 bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700 transition-colors hover:bg-green-100 disabled:opacity-60"
-        >
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <path d="M14 2v6h6" />
-            <path d="m9 13 4 5M13 13l-4 5" />
-          </svg>
-          Excel
-        </button>
-      </div>
+      <BotonExcel onClick={aExcel} estado={exportando} />
       {tabla}
     </>
   )
@@ -264,4 +248,27 @@ function comparar(a, b, dir) {
   if (a.tipo === 3 || b.tipo === 3) return a.tipo === b.tipo ? 0 : a.tipo === 3 ? 1 : -1
   if (a.tipo !== b.tipo) return (a.tipo - b.tipo) * dir
   return (a.tipo === 0 ? a.n - b.n : intl.compare(a.s, b.s)) * dir
+}
+
+/** Botón "Excel" de las tablas (mismo estilo en todo el sistema). */
+export function BotonExcel({ onClick, estado = '', className = 'mb-2' }) {
+  return (
+    <div className={`flex items-center justify-end gap-2 ${className}`}>
+      {estado && <span className="text-xs text-gray-500">{estado}</span>}
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={estado === 'Preparando…'}
+        title="Descargar esta tabla en Excel (con el orden y los filtros que ves)"
+        className="inline-flex items-center gap-1 rounded-lg border border-green-200 bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700 transition-colors hover:bg-green-100 disabled:opacity-60"
+      >
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <path d="M14 2v6h6" />
+          <path d="m9 13 4 5M13 13l-4 5" />
+        </svg>
+        Excel
+      </button>
+    </div>
+  )
 }
