@@ -3,7 +3,7 @@ import { useSesion } from '../lib/sesion'
 import { supabase, convertirError } from '../lib/supabase'
 import { normalizarUsuario } from '../lib/negocio'
 import { Aviso, Boton, Campo, Input, Modal, Select, Tarjeta } from '../componentes/ui'
-import { PANTALLAS, REQUISITOS, conRequisitos, sinDependientes } from '../lib/permisos'
+import { GRUPOS, REQUISITOS, disponible, gruposDe, marcarOpcion, normalizar, quitarOpcion } from '../lib/permisos'
 import Tabla from '../componentes/Tabla'
 
 // Crear usuarios y cambiar contraseñas requiere la llave de servicio → Edge Function "usuarios"
@@ -156,35 +156,17 @@ function EditarRol({ datos, onCerrar, onListo }) {
   const [catalogo, setCatalogo] = useState([])
   const [f, setF] = useState(datos)
   const [error, setError] = useState('')
-  const [nota, setNota] = useState('')
-  useEffect(() => { setF(datos); setError(''); setNota('') }, [datos])
+  useEffect(() => { setF(datos); setError('') }, [datos])
   useEffect(() => { supabase.from('permisos_catalogo').select('*').order('orden').then(({ data }) => setCatalogo(data || [])) }, [])
-  const porModulo = useMemo(() => catalogo.reduce((a, p) => ({ ...a, [p.modulo]: [...(a[p.modulo] || []), p] }), {}), [catalogo])
   if (!datos || !f) return null
-  const nombrePermiso = (c) => catalogo.find((p) => p.clave === c)?.descripcion || c
-  // Al marcar un permiso se marca lo que necesita; al quitarlo se quita lo que dependía de él
-  const aplicar = (nuevos) => {
-    const antes = new Set(f.permisos)
-    const despues = new Set(nuevos)
-    const extraPuestos = [...despues].filter((c) => !antes.has(c))
-    const extraQuitados = [...antes].filter((c) => !despues.has(c))
-    setF({ ...f, permisos: nuevos })
-    return { extraPuestos, extraQuitados }
-  }
-  const alternar = (clave) => {
-    const marcar = !f.permisos.includes(clave)
-    const { extraPuestos, extraQuitados } = aplicar(marcar ? conRequisitos(clave, f.permisos) : sinDependientes(clave, f.permisos))
-    const otros = (marcar ? extraPuestos : extraQuitados).filter((c) => c !== clave)
-    setNota(otros.length ? `${marcar ? 'También se marcó' : 'También se quitó'}: ${otros.map(nombrePermiso).join(', ')}` : '')
-  }
-  const alternarModulo = (ps, marcar) => {
-    let lista = f.permisos
-    for (const p of ps) lista = marcar ? conRequisitos(p.clave, lista) : sinDependientes(p.clave, lista)
-    const { extraPuestos, extraQuitados } = aplicar(lista)
-    const claves = ps.map((p) => p.clave)
-    const otros = (marcar ? extraPuestos : extraQuitados).filter((c) => !claves.includes(c))
-    setNota(otros.length ? `${marcar ? 'También se marcó' : 'También se quitó'}: ${otros.map(nombrePermiso).join(', ')}` : '')
-  }
+  const tiene = (c) => f.permisos.includes(c)
+  const poner = (lista) => setF({ ...f, permisos: lista })
+
+  // Cheque principal: muestra la pestaña. Al quitarlo se quitan sus opciones (si no están en otra pestaña marcada).
+  const alternarPestana = (g) => poner(tiene(g.principal) ? normalizar(f.permisos.filter((c) => c !== g.principal)) : [...f.permisos, g.principal])
+  const alternarOpcion = (c) => poner(tiene(c) ? quitarOpcion(c, f.permisos) : marcarOpcion(c, f.permisos))
+  const todoGrupo = (g) => poner([...new Set([...f.permisos, g.principal, ...g.extras.filter(([, , m]) => !m || s.modulo(m)).map(([c]) => c)])])
+
   const base = permisosBase(f.nombre, catalogo)
   const restablecer = () => {
     if (!base) return
@@ -202,15 +184,15 @@ function EditarRol({ datos, onCerrar, onListo }) {
         rolId = data.id
       }
       const antes = new Set(datos.permisos)
-      const ahora = new Set(f.permisos)
+      const ahora = new Set(normalizar(f.permisos))
       const quitar = [...antes].filter((p) => !ahora.has(p))
-      const poner = [...ahora].filter((p) => !antes.has(p))
+      const nuevos = [...ahora].filter((p) => !antes.has(p))
       if (quitar.length) {
         const { error } = await supabase.from('rol_permisos').delete().eq('rol_id', rolId).in('permiso', quitar)
         if (error) throw convertirError(error)
       }
-      if (poner.length) {
-        const { error } = await supabase.from('rol_permisos').insert(poner.map((p) => ({ rol_id: rolId, permiso: p, negocio_id: s.negocio.id })))
+      if (nuevos.length) {
+        const { error } = await supabase.from('rol_permisos').insert(nuevos.map((p) => ({ rol_id: rolId, permiso: p, negocio_id: s.negocio.id })))
         if (error) throw convertirError(error)
       }
       onListo()
@@ -219,49 +201,65 @@ function EditarRol({ datos, onCerrar, onListo }) {
     }
   }
 
+  const pestanas = GRUPOS.filter((g) => !g.sinPestana && tiene(g.principal)).length
   return (
-    <Modal abierto titulo={f.nuevo ? 'Nuevo rol' : `Permisos de ${f.nombre}`} onCerrar={onCerrar} ancho="max-w-2xl">
+    <Modal abierto titulo={f.nuevo ? 'Nuevo rol' : `Permisos de ${f.nombre}`} onCerrar={onCerrar} ancho="max-w-4xl">
       <div className="space-y-3">
         {f.nuevo && <Campo etiqueta="Nombre del rol"><Input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} autoFocus /></Campo>}
         <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
-          Los permisos con 🖥️ muestran esa pantalla en el menú, y cada pantalla ya trae lo que necesita para trabajar.
-          Por ejemplo, "Registrar ventas" permite buscar productos, ver el stock y elegir clientes, sin ver costos.
-          Al marcar un permiso se marca lo que necesita, y al quitarlo se quita lo que dependía de él.
+          Marca las <b>pestañas</b> que verá este rol: cada pestaña ya trae lo que necesita para funcionar.
+          Debajo de cada una, elige las <b>opciones adicionales</b> (acciones o información sensible, como los costos).
         </p>
-        {nota && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-nota-permisos>ℹ️ {nota}</p>}
-        <div className="grid max-h-[55vh] gap-3 overflow-y-auto sm:grid-cols-2">
-          {Object.entries(porModulo).map(([m, ps]) => (
-            <fieldset key={m} className="rounded-lg border p-2" data-modulo={m}>
-              <legend className="px-1 text-sm font-semibold text-gray-600">
-                <label className="flex items-center gap-2" title="Marcar o desmarcar todo el módulo">
-                  <input
-                    type="checkbox"
-                    checked={ps.every((p) => f.permisos.includes(p.clave))}
-                    ref={(el) => { if (el) el.indeterminate = ps.some((p) => f.permisos.includes(p.clave)) && !ps.every((p) => f.permisos.includes(p.clave)) }}
-                    onChange={(e) => alternarModulo(ps, e.target.checked)}
-                  />
-                  {m}
-                </label>
-              </legend>
-              {ps.map((p) => (
-                <label key={p.clave} className="flex items-start gap-2 py-0.5 text-sm" data-permiso={p.clave}>
-                  <input type="checkbox" className="mt-1" checked={f.permisos.includes(p.clave)} onChange={() => alternar(p.clave)} />
-                  <span>
-                    {p.descripcion}
-                    {PANTALLAS[p.clave] && <span className="ml-1 whitespace-nowrap rounded bg-blue-50 px-1.5 py-0.5 text-[0.7rem] font-medium text-blue-700" title="Este permiso muestra la pantalla en el menú">🖥️ {PANTALLAS[p.clave]}</span>}
-                    {REQUISITOS[p.clave] && <span className="block text-[0.7rem] text-gray-400">Necesita: {REQUISITOS[p.clave].map(nombrePermiso).join(', ')}</span>}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          ))}
+        <div className="grid max-h-[60vh] gap-3 overflow-y-auto pr-1 md:grid-cols-2" data-editor-permisos>
+          {GRUPOS.map((g) => {
+            const activa = tiene(g.principal)
+            const apagado = g.modulo && !s.modulo(g.modulo)
+            return (
+              <section key={g.principal} data-pestana={g.principal} className={`rounded-xl border p-3 transition-colors ${activa ? 'border-blue-300 bg-blue-50/40' : 'border-gray-200'}`}>
+                <div className="flex items-start gap-3">
+                  <input type="checkbox" className="mt-1 h-5 w-5 accent-blue-600" checked={activa} onChange={() => alternarPestana(g)} aria-label={g.pantalla} />
+                  <div className="min-w-0 flex-1 cursor-pointer" onClick={() => alternarPestana(g)}>
+                    <p className="font-semibold text-gray-800">
+                      <span className="mr-1">{g.icono}</span>{g.pantalla}
+                      {apagado && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[0.7rem] font-normal text-gray-500">módulo desactivado</span>}
+                    </p>
+                    <p className="text-xs text-gray-500">{g.desc}</p>
+                  </div>
+                  {g.extras.length > 0 && (
+                    <button type="button" className="shrink-0 rounded px-1.5 py-0.5 text-xs text-blue-600 hover:bg-blue-100" onClick={() => todoGrupo(g)} title="Marcar la pestaña con todas sus opciones">
+                      todo
+                    </button>
+                  )}
+                </div>
+                {g.extras.length > 0 && (
+                  <div className={`mt-2 space-y-1 border-l-2 pl-4 ml-2.5 ${activa ? 'border-blue-200' : 'border-gray-100'}`}>
+                    {g.extras.map(([c, texto, modulo]) => {
+                      const habilitada = disponible(c, f.permisos) && (!modulo || s.modulo(modulo))
+                      const otras = gruposDe(c).filter((x) => x !== g.pantalla)
+                      return (
+                        <label key={c} data-permiso={c} className={`flex items-start gap-2 text-sm ${habilitada ? 'text-gray-700' : 'text-gray-400'}`}>
+                          <input type="checkbox" className="mt-0.5" disabled={!habilitada} checked={habilitada && tiene(c)} onChange={() => alternarOpcion(c)} />
+                          <span>
+                            {texto}
+                            {REQUISITOS[c] && <span className="text-[0.7rem] text-gray-400"> · requiere “{g.extras.find(([x]) => x === REQUISITOS[c][0])?.[1]}”</span>}
+                            {otras.length > 0 && <span className="text-[0.7rem] text-gray-400"> · también en {otras.join(', ')}</span>}
+                            {modulo && !s.modulo(modulo) && <span className="text-[0.7rem]"> · módulo desactivado</span>}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+            )
+          })}
         </div>
         <Aviso>{error}</Aviso>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {base && !f.nuevo && (
             <Boton variante="secundario" className="mr-auto" onClick={restablecer} title="Volver a los permisos con los que se creó este rol">↺ Restablecer valores</Boton>
           )}
-          <span className="text-xs text-gray-500">{f.permisos.length} de {catalogo.length} permisos</span>
+          <span className="text-xs text-gray-500">{pestanas} pestaña(s)</span>
           <Boton variante="secundario" onClick={onCerrar}>Cancelar</Boton>
           <Boton onClick={guardar} disabled={f.nuevo && !f.nombre.trim()}>Guardar</Boton>
         </div>

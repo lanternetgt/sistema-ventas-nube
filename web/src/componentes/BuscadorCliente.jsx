@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Autocompletar, { Resaltar } from './Autocompletar'
 import { buscar, normalizar } from '../lib/busqueda'
 import { useCatalogo } from '../lib/catalogo'
+import { useSesion } from '../lib/sesion'
 import { rpc } from '../lib/supabase'
 import { Campo, Input } from './ui'
 
@@ -39,6 +40,7 @@ export function clienteDesdeRegistro(c) {
  */
 export default function ClienteVenta({ valor, onCambio, children }) {
   const { clientesActivos, consumidorFinal } = useCatalogo()
+  const puedeEditar = useSesion().puede('clientes.editar')
   const [similares, setSimilares] = useState([])
   const existente = Boolean(valor.id)
   const nombre = valor.nombre || ''
@@ -152,12 +154,18 @@ export default function ClienteVenta({ valor, onCambio, children }) {
         <div className={`rounded-lg border p-3 text-sm ${ESTILO[modo]}`} data-modo-cliente={modo}>
           {modo === 'existente' && (
             <p>
-              👤 <b>Cliente existente</b> {valor.codigo && <span className="text-xs">({valor.codigo})</span>}: se usará sin cambios. Puedes corregir sus datos aquí y
-              se actualizarán al completar.
+              👤 <b>Cliente existente</b> {valor.codigo && <span className="text-xs">({valor.codigo})</span>}: se usará sin cambios.{' '}
+              {puedeEditar ? 'Puedes corregir sus datos aquí y se actualizarán al completar.' : 'Para corregir sus datos se necesita el permiso "Crear y editar clientes".'}
             </p>
           )}
           {modo === 'general' && <p>👤 <b>Cliente general</b>: solo ventas al contado; sus datos no se modifican.</p>}
-          {modo === 'actualizar' && (
+          {modo === 'actualizar' && !puedeEditar && (
+            <p data-sin-permiso-cliente>
+              ⚠️ <b>Cambiaste el nombre de {valor.original.nombre}</b>, pero no tienes permiso para modificar clientes: la venta se rechazará.
+              Deja el nombre como estaba, o bórralo para escribir un cliente nuevo.
+            </p>
+          )}
+          {modo === 'actualizar' && puedeEditar && (
             <p>
               ✏️ <b>Actualizando cliente</b> {valor.codigo && <span className="text-xs">({valor.codigo})</span>}: al completar se guardará el cambio de{' '}
               <b>{cambios.map((k) => CAMPOS[k]).join(', ')}</b>
@@ -172,8 +180,8 @@ export default function ClienteVenta({ valor, onCambio, children }) {
           )}
           {modo === 'coincide' && (
             <p>
-              👤 <b>Cliente existente por {coincide.por}</b>: se usará <b>{coincide.cliente.nombre}</b> ({coincide.cliente.codigo}) y se actualizarán sus datos con
-              lo que escribas.
+              👤 <b>Cliente existente por {coincide.por}</b>: se usará <b>{coincide.cliente.nombre}</b> ({coincide.cliente.codigo})
+              {puedeEditar ? ' y se actualizarán sus datos con lo que escribas.' : ' con sus datos registrados.'}
             </p>
           )}
           {modo === 'nuevo' && (
@@ -208,14 +216,14 @@ export default function ClienteVenta({ valor, onCambio, children }) {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Campo etiqueta="NIT">
-          <Input value={valor.nit} onChange={cambiar('nit')} placeholder="NIT o CF" disabled={valor.esCF} />
+          <Input value={valor.nit} onChange={cambiar('nit')} placeholder="NIT o CF" disabled={valor.esCF || (existente && !puedeEditar)} />
         </Campo>
         <Campo etiqueta="Teléfono">
-          <Input value={valor.telefono} onChange={cambiar('telefono')} placeholder="Teléfono" disabled={valor.esCF} />
+          <Input value={valor.telefono} onChange={cambiar('telefono')} placeholder="Teléfono" disabled={valor.esCF || (existente && !puedeEditar)} />
         </Campo>
       </div>
       <Campo etiqueta="Dirección">
-        <Input value={valor.direccion} onChange={cambiar('direccion')} placeholder="Dirección" disabled={valor.esCF} />
+        <Input value={valor.direccion} onChange={cambiar('direccion')} placeholder="Dirección" disabled={valor.esCF || (existente && !puedeEditar)} />
       </Campo>
     </div>
   )

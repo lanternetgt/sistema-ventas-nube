@@ -939,4 +939,77 @@ do $$ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 33. crear sobre la marcha sin permisos extra
+-- Vendedor solo con "Registrar ventas" y "Registrar ingresos"
+insert into rol_permisos (rol_id, negocio_id, permiso)
+select u.rol_id, u.negocio_id, x from usuarios u, unnest(array['ventas.crear','compras.crear']) x
+where u.usuario = 'vende' and u.negocio_id = (select id from negocios where codigo = 'ferre-a');
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$
+declare suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        r jsonb; pr uuid; c uuid;
+begin
+  assert not public.tengo_permiso('productos.editar') and not public.tengo_permiso('proveedores.editar')
+     and not public.tengo_permiso('clientes.editar'), 'permisos';
+  -- Ingreso con producto y proveedor nuevos
+  r := public.registrar_compra(jsonb_build_object('sucursal_id', suc, 'proveedor_nombre', 'Proveedor Sobre la Marcha',
+         'items', jsonb_build_array(jsonb_build_object('producto', jsonb_build_object('nombre', 'Producto Sobre la Marcha'),
+                                                       'cantidad', 5, 'costo', 3, 'precio_venta', 6))));
+  select id into pr from public.catalogo_productos() where nombre = 'Producto Sobre la Marcha';
+  assert pr is not null and exists (select 1 from proveedores where nombre = 'Proveedor Sobre la Marcha'), 'producto y proveedor creados';
+  -- Venta a un cliente nuevo
+  r := public.registrar_venta(jsonb_build_object('sucursal_id', suc,
+         'cliente', jsonb_build_object('nombre', 'Cliente Sobre la Marcha', 'nit', '7770001', 'telefono', '1111-1111'),
+         'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 1))));
+  select id into c from clientes where nombre = 'Cliente Sobre la Marcha';
+  assert c is not null, 'cliente nuevo';
+  -- Reconocido por nombre con otro teléfono: se usa sin cambiar sus datos
+  r := public.registrar_venta(jsonb_build_object('sucursal_id', suc,
+         'cliente', jsonb_build_object('nombre', 'cliente sobre la marcha', 'nit', '7770001', 'telefono', '2222-2222'),
+         'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 1))));
+  assert (select count(*) from clientes where lower(nombre) = 'cliente sobre la marcha') = 1
+     and (select telefono from clientes where id = c) = '1111-1111', 'sin cambios';
+  -- Elegido de la lista y con datos cambiados: se rechaza
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'cliente_id', c,
+           'cliente', jsonb_build_object('nombre', 'Cliente Sobre la Marcha', 'nit', '7770001', 'telefono', '3333-3333'),
+           'items', jsonb_build_array(jsonb_build_object('producto_id', pr, 'cantidad', 1))));
+    raise exception 'debía rechazar';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 33 sin permisos extra: producto y proveedor nuevos desde ingreso, cliente nuevo al vender; corregir un cliente existente requiere permiso';
+end $$;
+reset role;
+
+-- -------------------------------------------------- 34. la pestaña Cotizaciones funciona sola
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select (public.guardar_cotizacion(jsonb_build_object('sucursal_id', :'suc_a', 'cliente_id', (select id from clientes where nombre = 'Juan Pérez'),
+        'tipo_pago', 'CREDITO', 'items', jsonb_build_array(jsonb_build_object('producto_id',
+        (select id from public.catalogo_productos() where nombre = 'Producto Sobre la Marcha'), 'cantidad', 1)))))->>'id' as cot34 \gset
+reset role;
+-- Vendedor solo con la pestaña Cotizaciones y "Convertir cotización en venta"
+delete from rol_permisos where rol_id = (select rol_id from usuarios where usuario = 'vende' and negocio_id = (select id from negocios where codigo = 'ferre-a'));
+insert into rol_permisos (rol_id, negocio_id, permiso)
+select u.rol_id, u.negocio_id, x from usuarios u, unnest(array['cotizaciones.ver','cotizaciones.convertir']) x
+where u.usuario = 'vende' and u.negocio_id = (select id from negocios where codigo = 'ferre-a');
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+select set_config('prueba.cot', :'cot34', false);
+do $$
+declare r jsonb;
+begin
+  assert not public.tengo_permiso('ventas.crear') and not public.tengo_permiso('credito.vender'), 'permisos';
+  r := public.convertir_cotizacion(current_setting('prueba.cot')::uuid);
+  assert r->>'folio' like 'V%', r::text;
+  -- registrar una venta directa sigue requiriendo la pestaña Ventas
+  begin
+    perform public.registrar_venta(jsonb_build_object('sucursal_id', (select sucursal_id from usuarios where id = auth.uid()),
+           'items', jsonb_build_array(jsonb_build_object('producto_id', (select id from public.catalogo_productos() limit 1), 'cantidad', 1))));
+    raise exception 'debía exigir Registrar ventas';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 34 cotización al crédito convertida solo con "Convertir"; vender directo sigue requiriendo la pestaña Ventas';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;
