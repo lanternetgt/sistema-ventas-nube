@@ -577,7 +577,11 @@ export default function Ventas({ modo = 'venta' }) {
         <kbd className="rounded border bg-gray-50 px-1">F4</kbd> completar · <kbd className="rounded border bg-gray-50 px-1">F8</kbd> vaciar carrito
       </p>
 
-      <Historial esCot={esCot} recarga={recarga} formato={formato} setFormato={setFormato} onEditar={editarCotizacion} autorizacion={autorizacion} onCambio={() => cat.refrescarTodo()} />
+      {esCot || s.puede('ventas.ver') ? (
+        <Historial esCot={esCot} recarga={recarga} formato={formato} setFormato={setFormato} onEditar={editarCotizacion} autorizacion={autorizacion} onCambio={() => cat.refrescarTodo()} />
+      ) : (
+        <p className="mt-8 text-center text-sm text-gray-400" data-sin-historial>El historial de ventas requiere el permiso "Ver ventas".</p>
+      )}
 
       <ModalRecibo
         doc={resultado}

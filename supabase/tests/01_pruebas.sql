@@ -906,4 +906,37 @@ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 32. permisos por pantalla
+-- El rol Vendedor queda solo con "Registrar ventas" (sin Ver productos ni Ver clientes)
+delete from rol_permisos where rol_id = (select rol_id from usuarios where usuario = 'vende' and negocio_id = (select id from negocios where codigo = 'ferre-a'))
+  and permiso <> 'ventas.crear';
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$
+declare suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+begin
+  assert not public.tengo_permiso('productos.ver') and not public.tengo_permiso('clientes.ver'), 'permisos del rol';
+  assert (select count(*) from public.catalogo_productos()) > 0, 'catálogo de productos';
+  assert (select count(*) from public.stock_sucursal(suc)) > 0, 'stock';
+  assert (select count(*) from public.catalogo_clientes()) > 0, 'catálogo de clientes';
+  assert (public.catalogo_conteo()->>'productos') is not null, 'conteo';
+  assert (select count(*) from clientes) > 0, 'clientes';
+  assert (select count(*) from productos) = 0, 'los costos (tabla productos) siguen ocultos';
+  assert (select count(*) from compras) = 0, 'no ve ingresos';
+  begin perform public.estado_cuenta((select id from clientes limit 1), null); raise exception 'no debía ver estados de cuenta';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 32 permisos por pantalla: "Registrar ventas" trae productos, stock y clientes, sin costos ni estados de cuenta';
+end $$;
+reset role;
+-- Un rol sin ninguna pantalla que use productos no los ve
+delete from rol_permisos where rol_id = (select rol_id from usuarios where usuario = 'vende' and negocio_id = (select id from negocios where codigo = 'ferre-a'));
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$ begin
+  begin perform public.catalogo_productos(); raise exception 'no debía ver el catálogo';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 32b sin permisos de pantalla no hay catálogo';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

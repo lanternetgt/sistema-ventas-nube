@@ -3,6 +3,7 @@ import { useSesion } from '../lib/sesion'
 import { supabase, convertirError } from '../lib/supabase'
 import { normalizarUsuario } from '../lib/negocio'
 import { Aviso, Boton, Campo, Input, Modal, Select, Tarjeta } from '../componentes/ui'
+import { PANTALLAS, REQUISITOS, conRequisitos, sinDependientes } from '../lib/permisos'
 import Tabla from '../componentes/Tabla'
 
 // Crear usuarios y cambiar contraseñas requiere la llave de servicio → Edge Function "usuarios"
@@ -155,14 +156,34 @@ function EditarRol({ datos, onCerrar, onListo }) {
   const [catalogo, setCatalogo] = useState([])
   const [f, setF] = useState(datos)
   const [error, setError] = useState('')
-  useEffect(() => { setF(datos); setError('') }, [datos])
+  const [nota, setNota] = useState('')
+  useEffect(() => { setF(datos); setError(''); setNota('') }, [datos])
   useEffect(() => { supabase.from('permisos_catalogo').select('*').order('orden').then(({ data }) => setCatalogo(data || [])) }, [])
   const porModulo = useMemo(() => catalogo.reduce((a, p) => ({ ...a, [p.modulo]: [...(a[p.modulo] || []), p] }), {}), [catalogo])
   if (!datos || !f) return null
-  const alternar = (clave) => setF({ ...f, permisos: f.permisos.includes(clave) ? f.permisos.filter((x) => x !== clave) : [...f.permisos, clave] })
+  const nombrePermiso = (c) => catalogo.find((p) => p.clave === c)?.descripcion || c
+  // Al marcar un permiso se marca lo que necesita; al quitarlo se quita lo que dependía de él
+  const aplicar = (nuevos) => {
+    const antes = new Set(f.permisos)
+    const despues = new Set(nuevos)
+    const extraPuestos = [...despues].filter((c) => !antes.has(c))
+    const extraQuitados = [...antes].filter((c) => !despues.has(c))
+    setF({ ...f, permisos: nuevos })
+    return { extraPuestos, extraQuitados }
+  }
+  const alternar = (clave) => {
+    const marcar = !f.permisos.includes(clave)
+    const { extraPuestos, extraQuitados } = aplicar(marcar ? conRequisitos(clave, f.permisos) : sinDependientes(clave, f.permisos))
+    const otros = (marcar ? extraPuestos : extraQuitados).filter((c) => c !== clave)
+    setNota(otros.length ? `${marcar ? 'También se marcó' : 'También se quitó'}: ${otros.map(nombrePermiso).join(', ')}` : '')
+  }
   const alternarModulo = (ps, marcar) => {
+    let lista = f.permisos
+    for (const p of ps) lista = marcar ? conRequisitos(p.clave, lista) : sinDependientes(p.clave, lista)
+    const { extraPuestos, extraQuitados } = aplicar(lista)
     const claves = ps.map((p) => p.clave)
-    setF({ ...f, permisos: marcar ? [...new Set([...f.permisos, ...claves])] : f.permisos.filter((x) => !claves.includes(x)) })
+    const otros = (marcar ? extraPuestos : extraQuitados).filter((c) => !claves.includes(c))
+    setNota(otros.length ? `${marcar ? 'También se marcó' : 'También se quitó'}: ${otros.map(nombrePermiso).join(', ')}` : '')
   }
   const base = permisosBase(f.nombre, catalogo)
   const restablecer = () => {
@@ -202,6 +223,12 @@ function EditarRol({ datos, onCerrar, onListo }) {
     <Modal abierto titulo={f.nuevo ? 'Nuevo rol' : `Permisos de ${f.nombre}`} onCerrar={onCerrar} ancho="max-w-2xl">
       <div className="space-y-3">
         {f.nuevo && <Campo etiqueta="Nombre del rol"><Input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} autoFocus /></Campo>}
+        <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
+          Los permisos con 🖥️ muestran esa pantalla en el menú, y cada pantalla ya trae lo que necesita para trabajar.
+          Por ejemplo, "Registrar ventas" permite buscar productos, ver el stock y elegir clientes, sin ver costos.
+          Al marcar un permiso se marca lo que necesita, y al quitarlo se quita lo que dependía de él.
+        </p>
+        {nota && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-nota-permisos>ℹ️ {nota}</p>}
         <div className="grid max-h-[55vh] gap-3 overflow-y-auto sm:grid-cols-2">
           {Object.entries(porModulo).map(([m, ps]) => (
             <fieldset key={m} className="rounded-lg border p-2" data-modulo={m}>
@@ -217,8 +244,13 @@ function EditarRol({ datos, onCerrar, onListo }) {
                 </label>
               </legend>
               {ps.map((p) => (
-                <label key={p.clave} className="flex items-start gap-2 py-0.5 text-sm">
-                  <input type="checkbox" className="mt-1" checked={f.permisos.includes(p.clave)} onChange={() => alternar(p.clave)} /> {p.descripcion}
+                <label key={p.clave} className="flex items-start gap-2 py-0.5 text-sm" data-permiso={p.clave}>
+                  <input type="checkbox" className="mt-1" checked={f.permisos.includes(p.clave)} onChange={() => alternar(p.clave)} />
+                  <span>
+                    {p.descripcion}
+                    {PANTALLAS[p.clave] && <span className="ml-1 whitespace-nowrap rounded bg-blue-50 px-1.5 py-0.5 text-[0.7rem] font-medium text-blue-700" title="Este permiso muestra la pantalla en el menú">🖥️ {PANTALLAS[p.clave]}</span>}
+                    {REQUISITOS[p.clave] && <span className="block text-[0.7rem] text-gray-400">Necesita: {REQUISITOS[p.clave].map(nombrePermiso).join(', ')}</span>}
+                  </span>
                 </label>
               ))}
             </fieldset>

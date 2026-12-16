@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { rpc } from './supabase'
 import { useSesion } from './sesion'
+import { LEER_CLIENTES, LEER_PRODUCTOS, alguno } from './permisos'
 import { prepararTexto } from './busqueda'
 
 const Ctx = createContext(null)
@@ -63,8 +64,8 @@ export function ProveedorCatalogo({ children }) {
         localStorage.setItem(kLocal, JSON.stringify(final))
         setItems(final.items)
       }
-      if (puede('productos.ver')) await sincronizarUno('p', 'catalogo_productos', kP, conteo?.productos, setProductos)
-      if (puede('clientes.ver')) await sincronizarUno('c', 'catalogo_clientes', kC, conteo?.clientes, setClientes)
+      if (alguno(puede, LEER_PRODUCTOS)) await sincronizarUno('p', 'catalogo_productos', kP, conteo?.productos, setProductos)
+      if (alguno(puede, LEER_CLIENTES)) await sincronizarUno('c', 'catalogo_clientes', kC, conteo?.clientes, setClientes)
     } catch (e) {
       console.warn('No se pudo sincronizar el catálogo:', e.message)
     } finally {
@@ -73,7 +74,7 @@ export function ProveedorCatalogo({ children }) {
   }, [negocio, kP, kC, puede])
 
   const refrescarStock = useCallback(async () => {
-    if (!sucursalId || !puede('productos.ver')) return
+    if (!sucursalId || !alguno(puede, LEER_PRODUCTOS)) return
     try {
       const filas = await rpc('stock_sucursal', { p_sucursal: sucursalId })
       setStock(Object.fromEntries(filas.map((f) => [f.producto_id, Number(f.cantidad)])))
