@@ -44,13 +44,27 @@ export const Select = forwardRef(function Select(props, ref) {
   return <select ref={ref} {...props} className={`${claseInput} ${props.className || ''}`} />
 })
 
+// Modales abiertos, del más antiguo al más reciente: Esc cierra solo el de arriba
+const pilaModales = []
 export function Modal({ abierto, titulo, onCerrar, children, ancho = 'max-w-lg' }) {
+  const cerrar = useRef(onCerrar)
+  cerrar.current = onCerrar
   useEffect(() => {
     if (!abierto) return
-    const f = (e) => e.key === 'Escape' && onCerrar?.()
+    const yo = {}
+    pilaModales.push(yo)
+    const f = (e) => {
+      if (e.key !== 'Escape' || pilaModales[pilaModales.length - 1] !== yo) return
+      e.stopImmediatePropagation()
+      cerrar.current?.()
+    }
     window.addEventListener('keydown', f)
-    return () => window.removeEventListener('keydown', f)
-  }, [abierto, onCerrar])
+    return () => {
+      window.removeEventListener('keydown', f)
+      const i = pilaModales.indexOf(yo)
+      if (i >= 0) pilaModales.splice(i, 1)
+    }
+  }, [abierto])
   if (!abierto) return null
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-16" onMouseDown={onCerrar}>

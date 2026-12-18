@@ -49,6 +49,7 @@ function DatosNegocio() {
       gracias: r.gracias ?? '¡Gracias por su compra!',
       tamano_termica: r.tamano_termica ?? 2,
       inactividad_min: n.inactividad_min ?? 30,
+      edicion_ingreso_min: n.edicion_ingreso_min ?? 60,
     })
   }, [n])
   if (!f) return null
@@ -65,6 +66,7 @@ function DatosNegocio() {
         permite_stock_negativo: f.permite_stock_negativo, credito_limite_default: numero(f.credito_limite_default),
         credito_dias_default: Math.round(numero(f.credito_dias_default)) || 30, modulos: f.modulos,
         inactividad_min: Math.min(480, Math.max(0, Math.round(numero(f.inactividad_min)))),
+        edicion_ingreso_min: Math.min(1440, Math.max(0, Math.round(numero(f.edicion_ingreso_min)))),
         recibo: {
           titulo_venta: f.titulo_venta, lineas_extra: lineas(f.lineas_extra), notas_venta: lineas(f.notas_venta),
           notas_cotizacion: lineas(f.notas_cotizacion), gracias: f.gracias, tamano_termica: Math.round(numero(f.tamano_termica)),
@@ -108,13 +110,16 @@ function DatosNegocio() {
         </fieldset>
         {f.modulos.credito && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Campo etiqueta="Límite de crédito por defecto" ayuda="0 = sin límite al abrir cuentas automáticas"><Input inputMode="decimal" value={f.credito_limite_default} onChange={c('credito_limite_default')} /></Campo>
+            <Campo etiqueta="Límite de crédito por defecto" ayuda="Se propone al abrir una cuenta en Cuentas Crédito. 0 = sin límite"><Input inputMode="decimal" value={f.credito_limite_default} onChange={c('credito_limite_default')} /></Campo>
             <Campo etiqueta="Días de crédito por defecto"><Input inputMode="numeric" value={f.credito_dias_default} onChange={c('credito_dias_default')} /></Campo>
           </div>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Campo etiqueta="Cerrar sesión por inactividad (minutos)" ayuda="Por seguridad en computadoras compartidas. 0 = nunca. Máximo 480.">
             <Input type="number" min="0" max="480" value={f.inactividad_min} onChange={c('inactividad_min')} />
+          </Campo>
+          <Campo etiqueta="Tiempo para corregir un ingreso (minutos)" ayuda="Desde que se registra. Solo se corrigen productos sin ventas ni movimientos posteriores. 0 = no se permite. Máximo 1440 (un día).">
+            <Input type="number" min="0" max="1440" value={f.edicion_ingreso_min} onChange={c('edicion_ingreso_min')} />
           </Campo>
         </div>
         <fieldset className="space-y-3 rounded-lg border p-3">

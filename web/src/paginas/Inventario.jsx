@@ -8,7 +8,7 @@ import { Aviso, Boton, Campo, Input, Modal, Select, Tarjeta } from '../component
 import Tabla from '../componentes/Tabla'
 
 const TIPOS = {
-  INICIAL: 'Inventario inicial', COMPRA: 'Ingreso', ANULA_COMPRA: 'Anulación de ingreso', VENTA: 'Venta',
+  INICIAL: 'Inventario inicial', COMPRA: 'Ingreso', ANULA_COMPRA: 'Anulación de ingreso', CORRIGE_COMPRA: 'Corrección de ingreso', VENTA: 'Venta',
   ANULA_VENTA: 'Anulación de venta', DEVOLUCION: 'Devolución', AJUSTE: 'Ajuste', TRASLADO_SALIDA: 'Traslado (salida)',
   TRASLADO_ENTRADA: 'Traslado (entrada)',
 }

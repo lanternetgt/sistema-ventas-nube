@@ -1012,4 +1012,94 @@ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 35. corregir un ingreso
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare suc uuid := (select sucursal_id from usuarios where id = auth.uid());
+        r jsonb; c uuid; la uuid; lb uuid; pa uuid; pb uuid; est jsonb; cp_esperado numeric; n int;
+begin
+  -- Ingreso con dos productos nuevos: A (10 a Q2) y B (4 a Q5)
+  r := public.registrar_compra(jsonb_build_object('sucursal_id', suc, 'numero_documento', 'F-1',
+         'items', jsonb_build_array(
+           jsonb_build_object('producto', jsonb_build_object('nombre', 'Editable A'), 'cantidad', 10, 'costo', 2, 'precio_venta', 5),
+           jsonb_build_object('producto', jsonb_build_object('nombre', 'Editable B'), 'cantidad', 4, 'costo', 5, 'precio_venta', 9))));
+  c := (r->>'id')::uuid;
+  select id, producto_id into la, pa from compra_detalle where compra_id = c and producto_id = (select id from productos where nombre = 'Editable A');
+  select id, producto_id into lb, pb from compra_detalle where compra_id = c and producto_id = (select id from productos where nombre = 'Editable B');
+  est := public.estado_edicion_compra(c);
+  assert (est->>'editable')::boolean and est->'lineas'->>la::text is null, 'editable recién registrado: ' || est::text;
+
+  -- Corregir: factura, costo y cantidad de A (10 a Q2 → 12 a Q2.50), quitar B, agregar C
+  r := public.editar_compra(jsonb_build_object('id', c, 'motivo', 'Error de digitación', 'numero_documento', 'F-1A',
+         'lineas', jsonb_build_array(jsonb_build_object('id', la, 'cantidad', 12, 'costo', 2.5)),
+         'quitar', jsonb_build_array(lb),
+         'agregar', jsonb_build_array(jsonb_build_object('producto', jsonb_build_object('nombre', 'Editable C'), 'cantidad', 3, 'costo', 4, 'precio_venta', 7))));
+  assert (select total from compras where id = c) = 42 and (select numero_documento from compras where id = c) = 'F-1A', 'total y factura';
+  assert (select cantidad from stock where producto_id = pa and sucursal_id = suc) = 12, 'stock A';
+  assert (select cantidad from stock where producto_id = pb and sucursal_id = suc) = 0, 'stock B';
+  assert (select costo_promedio = 2.5 and ultimo_costo = 2.5 from productos where id = pa), 'costo promedio A';
+  -- kardex = stock, con la corrección como movimiento propio
+  assert (select sum(cantidad) from movimientos where producto_id = pa) = 12, 'kardex A';
+  assert exists (select 1 from movimientos where producto_id = pa and tipo = 'CORRIGE_COMPRA' and cantidad = 2), 'movimiento de corrección';
+  assert exists (select 1 from auditoria where accion = 'editar_compra' and registro_id = c::text), 'auditoría';
+
+  -- Se vende A: su línea queda bloqueada; C sí se puede corregir
+  perform public.registrar_venta(jsonb_build_object('sucursal_id', suc, 'items', jsonb_build_array(jsonb_build_object('producto_id', pa, 'cantidad', 1))));
+  est := public.estado_edicion_compra(c);
+  assert est->'lineas'->>la::text like 'Ya tiene ventas posteriores%', 'bloqueo A: ' || est::text;
+  begin
+    perform public.editar_compra(jsonb_build_object('id', c, 'motivo', 'x', 'lineas', jsonb_build_array(jsonb_build_object('id', la, 'costo', 3))));
+    raise exception 'debía bloquear A';
+  exception when raise_exception then
+    if sqlerrm not like '"Editable A" no se puede modificar: Ya tiene ventas posteriores%' then raise; end if;
+  end;
+  begin
+    perform public.editar_compra(jsonb_build_object('id', c, 'motivo', 'x', 'quitar', jsonb_build_array(la)));
+    raise exception 'debía bloquear quitar A';
+  exception when raise_exception then
+    if sqlerrm not like '"Editable A" no se puede quitar%' then raise; end if;
+  end;
+  perform public.editar_compra(jsonb_build_object('id', c, 'motivo', 'C costaba más',
+          'lineas', jsonb_build_array(jsonb_build_object('id', (select id from compra_detalle where compra_id = c and producto_id = (select id from productos where nombre = 'Editable C')), 'costo', 4.5))));
+  assert (select total from compras where id = c) = 43.5, 'total tras corregir C';
+  -- No se puede dejar el ingreso vacío
+  begin
+    perform public.editar_compra(jsonb_build_object('id', c, 'motivo', 'x',
+            'quitar', (select jsonb_agg(id) from compra_detalle where compra_id = c and producto_id <> pa)));
+    perform public.editar_compra(jsonb_build_object('id', c, 'motivo', 'x', 'quitar', jsonb_build_array(la)));
+    raise exception 'debía impedirlo';
+  exception when raise_exception then
+    if sqlerrm not like '"Editable A" no se puede quitar%' and sqlerrm not like 'El ingreso quedaría sin productos%' then raise; end if;
+  end;
+  raise notice 'OK 35a corregir ingreso: factura, costo y cantidad, quitar y agregar; bloqueo tras venta; kardex y costo promedio exactos';
+end $$;
+reset role;
+-- Plazo vencido y sin permiso
+update compras set created_at = now() - interval '2 hours' where numero_documento = 'F-1A';
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare c uuid := (select id from compras where numero_documento = 'F-1A');
+begin
+  assert not (public.estado_edicion_compra(c)->>'editable')::boolean, 'vencido';
+  begin
+    perform public.editar_compra(jsonb_build_object('id', c, 'motivo', 'x', 'notas', 'tarde'));
+    raise exception 'debía vencer';
+  exception when raise_exception then
+    if sqlerrm not like 'Ya pasó el tiempo para corregir%' then raise; end if;
+  end;
+end $$;
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$ begin
+  begin
+    perform public.editar_compra(jsonb_build_object('id', (select id from compras where numero_documento = 'F-1A'), 'motivo', 'x'));
+    raise exception 'debía exigir permiso';
+  exception when insufficient_privilege then null; end;
+  raise notice 'OK 35b corregir ingreso: plazo vencido y sin permiso rechazados';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

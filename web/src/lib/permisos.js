@@ -16,6 +16,7 @@ export const GRUPOS = [
     desc: 'Ver los ingresos de mercadería',
     extras: [
       ['compras.crear', 'Registrar ingresos (crea productos y proveedores nuevos)'],
+      ['compras.editar', 'Corregir ingresos (dentro del tiempo de Configuración)'],
       ['compras.anular', 'Anular ingresos o líneas de un ingreso'],
       ['productos.precios', 'Cambiar el precio público de un producto existente'],
     ],
