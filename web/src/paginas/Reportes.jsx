@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chart, BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale, Legend, Tooltip, Filler } from 'chart.js'
 import { useSesion } from '../lib/sesion'
+import { useCatalogo } from '../lib/catalogo'
 import { rpc } from '../lib/supabase'
 import { dinero, fechaHora, cantidad as fmtCant } from '../lib/formato'
 import { dma, hoyISO, inicioDia, sumarDias } from '../lib/fechas'
@@ -290,23 +291,20 @@ export default function Reportes() {
                   </thead>
                   <tbody className="divide-y">
                     {ventas.map((v) => (
-                      <Fragment key={v.id}>
-                        <tr className="cursor-pointer hover:bg-gray-50" onClick={() => setAbierta(abierta === v.id ? null : v.id)}>
-                          <td className={`${claseTd} font-medium text-blue-600`}>{abierta === v.id ? '▾' : '▸'} {v.folio}</td>
-                          <td className={claseTd}>{fechaHora(v.fecha)}</td>
-                          <td className={claseTd}>{v.cliente}</td>
-                          <td className={claseTd}>{v.vendedor}</td>
-                          <td className={claseTd}>
-                            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${PAGO[v.tipo_pago]?.[1]}`}>
-                              {PAGO[v.tipo_pago]?.[0]}{v.tipo_pago === 'CUOTAS' && ` ${v.cuotas}`}
-                            </span>
-                          </td>
-                          <td className={`${claseTd} text-right font-semibold`}>{dinero(v.total, m)}</td>
-                          <td className={`${claseTd} text-right text-red-600`}>{dinero(v.costo, m)}</td>
-                          <td className={`${claseTd} text-right text-green-700`}>{dinero(v.total - v.costo, m)}</td>
-                        </tr>
-                        {abierta === v.id && <DetalleVenta venta={v} moneda={m} />}
-                      </Fragment>
+                      <tr key={v.id} className={`cursor-pointer hover:bg-gray-50 ${abierta === v.id ? 'bg-blue-50' : ''}`} onClick={() => setAbierta(v.id)} title="Ver el detalle de la venta">
+                        <td className={`${claseTd} font-medium text-blue-600`}>🔍 {v.folio}</td>
+                        <td className={claseTd}>{fechaHora(v.fecha)}</td>
+                        <td className={claseTd}>{v.cliente}</td>
+                        <td className={claseTd}>{v.vendedor}</td>
+                        <td className={claseTd}>
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${PAGO[v.tipo_pago]?.[1]}`}>
+                            {PAGO[v.tipo_pago]?.[0]}{v.tipo_pago === 'CUOTAS' && ` ${v.cuotas}`}
+                          </span>
+                        </td>
+                        <td className={`${claseTd} text-right font-semibold`}>{dinero(v.total, m)}</td>
+                        <td className={`${claseTd} text-right text-red-600`}>{dinero(v.costo, m)}</td>
+                        <td className={`${claseTd} text-right text-green-700`}>{dinero(v.total - v.costo, m)}</td>
+                      </tr>
                     ))}
                   </tbody>
                   <tfoot className="bg-gray-50 font-semibold">
@@ -388,6 +386,19 @@ export default function Reportes() {
         </>
       )}
 
+      {abierta && ventas.some((v) => v.id === abierta) && (
+        <DetalleVenta
+          venta={ventas.find((v) => v.id === abierta)}
+          pos={ventas.findIndex((v) => v.id === abierta)}
+          total={ventas.length}
+          moneda={m}
+          onMover={(d) => {
+            const i = ventas.findIndex((v) => v.id === abierta) + d
+            if (ventas[i]) setAbierta(ventas[i].id)
+          }}
+          onCerrar={() => setAbierta(null)}
+        />
+      )}
       <Modal abierto={verCfg} titulo="⚙️ Configuración del Resumen" onCerrar={() => setVerCfg(false)}>
         <ConfigDia
           cfg={cfg}
@@ -414,48 +425,128 @@ export default function Reportes() {
   }
 }
 
-function DetalleVenta({ venta, moneda }) {
+function Mini({ titulo, valor, pie, color = 'text-gray-800' }) {
+  return (
+    <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
+      <p className="text-xs font-medium text-gray-500">{titulo}</p>
+      <p className={`text-lg font-bold ${color}`}>{valor}</p>
+      {pie && <p className="text-xs text-gray-400">{pie}</p>}
+    </div>
+  )
+}
+
+// Detalle de una venta del Resumen en un modal (antes era una fila expandible)
+function DetalleVenta({ venta: v, pos, total, moneda, onMover, onCerrar }) {
+  const s = useSesion()
+  const cat = useCatalogo()
   const [items, setItems] = useState(null)
   useEffect(() => {
-    rpc('detalle_venta_reporte', { p_venta: venta.id }).then(setItems, () => setItems([]))
-  }, [venta.id])
+    let vivo = true
+    setItems(null)
+    rpc('detalle_venta_reporte', { p_venta: v.id }).then((x) => vivo && setItems(x || []), () => vivo && setItems([]))
+    return () => { vivo = false }
+  }, [v.id])
+  // ← → para pasar a la venta anterior o siguiente
+  useEffect(() => {
+    const tecla = (e) => {
+      if (e.target.closest?.('input, textarea, select')) return
+      if (e.key === 'ArrowLeft') onMover(-1)
+      if (e.key === 'ArrowRight') onMover(1)
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [onMover])
+
+  const lineas = (items || []).map((it) => {
+    const cant = Number(it.cantidad) - Number(it.cantidad_devuelta)
+    return { ...it, cant, subtotal: cant * Number(it.precio_final), costo: it.costo_resumen != null ? Number(it.costo_resumen) : cant * Number(it.costo_unitario || 0) }
+  })
+  const unidades = lineas.reduce((a, l) => a + l.cant, 0)
+  const devueltas = lineas.reduce((a, l) => a + Number(l.cantidad_devuelta), 0)
+  const ganancia = Number(v.total) - Number(v.costo)
+  const recibo = async () => {
+    const { imprimir } = await import('../lib/recibos')
+    const { cargarDocumento } = await import('../lib/documentos')
+    imprimir(await cargarDocumento('venta', v.id, cat.productoPorId), s.negocio, localStorage.getItem('formato_recibo') || 'normal')
+  }
+  const boton = 'rounded-lg border bg-white px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40'
+  const titulo = (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-lg text-white">🧾</span>
+      <span>Venta {v.folio}</span>
+      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${PAGO[v.tipo_pago]?.[1]}`}>
+        {PAGO[v.tipo_pago]?.[0]}{v.tipo_pago === 'CUOTAS' && ` ${v.cuotas}`}
+      </span>
+    </span>
+  )
   return (
-    <tr>
-      <td colSpan={8} className="bg-blue-50/50 px-8 py-3">
-        {!items ? (
-          <span className="text-sm text-gray-500">Cargando…</span>
-        ) : (
-          <Tabla className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-gray-600">
-                <th className="py-1">Producto</th>
-                <th className="py-1 text-right">Cantidad</th>
-                <th className="py-1 text-right">Precio</th>
-                <th className="py-1 text-right">Subtotal</th>
-                <th className="py-1 text-right">Costo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it, i) => {
-                const cant = Number(it.cantidad) - Number(it.cantidad_devuelta)
-                return (
-                  <tr key={i} className="border-t border-blue-100">
-                    <td className="py-1">
-                      {it.descripcion}
-                      {Number(it.cantidad_devuelta) > 0 && <span className="ml-2 text-xs text-red-600">(devuelto {fmtCant(it.cantidad_devuelta)})</span>}
+    <Modal abierto titulo={titulo} onCerrar={onCerrar} ancho="max-w-5xl">
+      <div className="space-y-5" data-detalle-venta>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <dl className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-3">
+            <div><dt className="text-xs text-gray-500">Fecha</dt><dd className="font-medium">{fechaHora(v.fecha)}</dd></div>
+            <div><dt className="text-xs text-gray-500">Cliente</dt><dd className="font-medium">{v.cliente || '—'}</dd></div>
+            <div><dt className="text-xs text-gray-500">Vendedor</dt><dd className="font-medium">{v.vendedor || '—'}</dd></div>
+          </dl>
+          <span className="flex items-center gap-2 text-sm text-gray-500">
+            <button className={boton} disabled={pos <= 0} onClick={() => onMover(-1)} title="Anterior (←)">← Anterior</button>
+            <span className="tabular-nums">{pos + 1} de {total}</span>
+            <button className={boton} disabled={pos >= total - 1} onClick={() => onMover(1)} title="Siguiente (→)">Siguiente →</button>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <Mini titulo="Total" valor={dinero(v.total, moneda)} color="text-gray-900" />
+          <Mini titulo="Inversión" valor={dinero(v.costo, moneda)} color="text-red-600" />
+          <Mini titulo="Ganancia" valor={dinero(ganancia, moneda)} color={ganancia >= 0 ? 'text-green-700' : 'text-red-600'} pie={Number(v.total) > 0 ? `Margen ${((ganancia / Number(v.total)) * 100).toFixed(1)}%` : ''} />
+          <Mini titulo="Productos" valor={items ? lineas.length : '…'} />
+          <Mini titulo="Unidades" valor={items ? fmtCant(unidades) : '…'} pie={devueltas > 0 ? `${fmtCant(devueltas)} devuelta(s)` : ''} />
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border">
+          {!items ? (
+            <p className="p-6 text-center text-sm text-gray-500">Cargando productos…</p>
+          ) : (
+            <Tabla className="w-full text-sm" exportar={`Venta ${v.folio}`}>
+              <thead className="bg-gray-100">
+                <tr>
+                  <th className={claseTh}>Producto</th>
+                  <th className={`${claseTh} text-right`}>Cantidad</th>
+                  <th className={`${claseTh} text-right`}>Precio</th>
+                  <th className={`${claseTh} text-right`}>Subtotal</th>
+                  <th className={`${claseTh} text-right`}>Inversión</th>
+                  <th className={`${claseTh} text-right`}>Ganancia</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lineas.map((l, i) => (
+                  <tr key={i} className="border-b hover:bg-gray-50">
+                    <td className={`${claseTd} font-medium`}>
+                      {l.descripcion}
+                      {Number(l.cantidad_devuelta) > 0 && <span className="ml-2 text-xs text-red-600">(devuelto {fmtCant(l.cantidad_devuelta)})</span>}
                     </td>
-                    <td className="py-1 text-right">{fmtCant(cant)}</td>
-                    <td className="py-1 text-right">{dinero(it.precio_final, moneda)}</td>
-                    <td className="py-1 text-right">{dinero(cant * it.precio_final, moneda)}</td>
-                    <td className="py-1 text-right text-red-600">{dinero(cant * (it.costo_unitario || 0), moneda)}</td>
+                    <td className={`${claseTd} text-right`}>{fmtCant(l.cant)}</td>
+                    <td className={`${claseTd} text-right`}>{dinero(l.precio_final, moneda)}</td>
+                    <td className={`${claseTd} text-right font-medium`}>{dinero(l.subtotal, moneda)}</td>
+                    <td className={`${claseTd} text-right text-red-600`}>{dinero(l.costo, moneda)}</td>
+                    <td className={`${claseTd} text-right text-green-700`}>{dinero(l.subtotal - l.costo, moneda)}</td>
                   </tr>
-                )
-              })}
-            </tbody>
-          </Tabla>
-        )}
-      </td>
-    </tr>
+                ))}
+                {!lineas.length && <tr><td colSpan={6} className="py-6 text-center text-gray-500">Sin productos</td></tr>}
+              </tbody>
+            </Tabla>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-gray-400">La inversión y la ganancia usan el mismo cálculo del Resumen. Usa ← → para pasar de una venta a otra.</p>
+          <div className="flex gap-2">
+            {s.puede('ventas.ver') && <Boton variante="secundario" onClick={recibo}>🧾 Recibo</Boton>}
+            <Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>
+          </div>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

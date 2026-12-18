@@ -2,8 +2,8 @@
 --  INSTALACIÓN NUEVA — PARTE 5 de 5
 --  Solo para un proyecto de Supabase VACÍO. Ejecuta las partes en orden
 --  (1, 2, ...) en SQL Editor → "Run". No ejecutes después los ACTUALIZAR_00xx:
---  estas partes ya los incluyen (migraciones 0001 a 0033).
---  Contiene: 0033_endurecer_seguridad.sql
+--  estas partes ya los incluyen (migraciones 0001 a 0034).
+--  Contiene: 0033_endurecer_seguridad.sql, 0034_detalle_venta_costo_resumen.sql
 -- =====================================================================
 
 -- >>>>>>>>>>>>>>>>>>>> 0033_endurecer_seguridad.sql
@@ -120,6 +120,34 @@ alter default privileges in schema public grant execute on functions to authenti
 alter default privileges in schema public revoke all on tables from anon;
 alter default privileges in schema public revoke all on sequences from anon;
 alter default privileges in schema public revoke truncate, references, trigger on tables from authenticated;
+
+notify pgrst, 'reload schema';
+
+-- >>>>>>>>>>>>>>>>>>>> 0034_detalle_venta_costo_resumen.sql
+-- =====================================================================
+--  0034 · Detalle de venta del Resumen con el mismo costo que la fila
+--  La inversión de cada venta en el Resumen usa PEPS desde el primer lote
+--  (igual que el sistema anterior), pero el detalle mostraba el costo
+--  promedio del momento de la venta, así que las líneas no sumaban la
+--  inversión de la fila. Ahora el detalle devuelve también "costo_resumen"
+--  por línea, calculado igual que la fila.
+-- =====================================================================
+drop function if exists public.detalle_venta_reporte(uuid);
+create function public.detalle_venta_reporte(p_venta uuid)
+returns table (descripcion text, cantidad numeric, cantidad_devuelta numeric, precio_final numeric,
+               costo_unitario numeric, costo_resumen numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare v_neg uuid := public.exigir_permiso('reportes.ver');
+begin
+  return query
+  select d.descripcion, d.cantidad, d.cantidad_devuelta, d.precio_final, d.costo_unitario,
+         public._costo_resumen(v.negocio_id, d.producto_id, d.cantidad - d.cantidad_devuelta)
+  from public.venta_detalle d join public.ventas v on v.id = d.venta_id
+  where d.venta_id = p_venta and v.negocio_id = v_neg
+  order by d.descripcion;
+end $$;
+revoke execute on function public.detalle_venta_reporte(uuid) from public, anon;
+grant execute on function public.detalle_venta_reporte(uuid) to authenticated;
 
 notify pgrst, 'reload schema';
 
