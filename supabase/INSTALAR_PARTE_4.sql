@@ -2,7 +2,7 @@
 --  INSTALACIÓN NUEVA — PARTE 4 de 5
 --  Solo para un proyecto de Supabase VACÍO. Ejecuta las partes en orden
 --  (1, 2, ...) en SQL Editor → "Run". No ejecutes después los ACTUALIZAR_00xx:
---  estas partes ya los incluyen (migraciones 0001 a 0036).
+--  estas partes ya los incluyen (migraciones 0001 a 0037).
 --  Contiene: 0022_superadmin_2fa.sql, 0023_corte_caja.sql, 0024_ventas_sin_conexion.sql, 0025_clientes_edicion.sql, 0026_credito_al_vender.sql, 0027_anular_linea_ingreso.sql, 0028_estadisticas.sql, 0029_cotizacion_precios_libres.sql, 0030_permisos_por_pantalla.sql, 0031_cliente_sin_permiso_editar.sql, 0032_pantallas_independientes.sql
 -- =====================================================================
 

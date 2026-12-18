@@ -1217,4 +1217,41 @@ begin
   raise notice 'OK 36 planes: límite de usuarios activos, último administrador, cambio de nombre de usuario y funciones del superadmin';
 end $$;
 
+-- -------------------------------------------------- 37. límite de sucursales del plan
+do $$
+declare v_neg uuid := (select id from negocios where codigo = 'ferre-a');
+        v_act int := (select count(*) from sucursales where negocio_id = (select id from negocios where codigo = 'ferre-a') and activo);
+        v_plan uuid; v_suc uuid;
+begin
+  insert into public.planes (nombre, max_usuarios, max_sucursales) values ('Prueba suc', 100, v_act) returning id into v_plan;
+  update public.negocios set plan_id = v_plan where id = v_neg;
+  begin
+    insert into public.sucursales (negocio_id, nombre) values (v_neg, 'Bodega extra');
+    raise exception 'debía respetar el límite de sucursales';
+  exception when raise_exception then
+    if sqlerrm not like 'El plan Prueba suc permite % sucursales activas y ya hay %' then raise; end if;
+  end;
+  -- Inactiva sí se registra; activarla no; desactivar otra libera el lugar
+  insert into public.sucursales (negocio_id, nombre, activo) values (v_neg, 'Bodega extra', false) returning id into v_suc;
+  begin
+    update public.sucursales set activo = true where id = v_suc;
+    raise exception 'debía respetar el límite al activar';
+  exception when raise_exception then
+    if sqlerrm not like 'El plan Prueba suc permite%' then raise; end if;
+  end;
+  update public.planes set max_sucursales = null where id = v_plan;   -- vacío = sin límite
+  update public.sucursales set activo = true where id = v_suc;
+  update public.sucursales set activo = false where id = v_suc;
+  update public.negocios set plan_id = null where id = v_neg;
+  delete from public.sucursales where id = v_suc;
+  delete from public.planes where id = v_plan;
+  raise notice 'OK 37 planes: límite de sucursales activas';
+end $$;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$ begin
+  assert public.mi_plan() ? 'sucursales_activas', 'mi_plan incluye sucursales';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

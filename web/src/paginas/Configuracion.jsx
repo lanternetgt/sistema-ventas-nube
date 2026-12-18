@@ -192,24 +192,44 @@ function Sucursales() {
   const [lista, setLista] = useState([])
   const [nombre, setNombre] = useState('')
   const [error, setError] = useState('')
-  const cargar = () => supabase.from('sucursales').select('*').order('created_at').then(({ data }) => setLista(data || []))
+  const [plan, setPlan] = useState(null)
+  const cargar = () => {
+    supabase.rpc('mi_plan').then(({ data }) => setPlan(data || null))
+    supabase.from('sucursales').select('*').order('created_at').then(({ data }) => setLista(data || []))
+  }
   useEffect(() => { cargar() }, [])
+  const activas = lista.filter((x) => x.activo).length
+  const lleno = Boolean(plan?.max_sucursales) && activas >= plan.max_sucursales
   const agregar = async () => {
+    setError('')
     const { error } = await supabase.from('sucursales').insert({ negocio_id: s.negocio.id, nombre })
     if (error) return setError(convertirError(error).message)
     setNombre('')
     cargar()
     s.recargar()
   }
+  const alternar = async (x, activo) => {
+    setError('')
+    const { error } = await supabase.from('sucursales').update({ activo }).eq('id', x.id)
+    if (error) setError(convertirError(error).message)
+    cargar()
+    s.recargar()
+  }
   return (
     <Tarjeta titulo="Sucursales / bodegas">
+      {plan?.max_sucursales && (
+        <p className={`mb-3 rounded-lg px-3 py-2 text-sm ${lleno ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-600'}`} data-uso-sucursales>
+          Sucursales activas: <b>{activas} de {plan.max_sucursales}</b> (plan {plan.plan}).
+          {lleno && ' Para agregar otra, desactiva una o solicita un plan mayor al administrador de la plataforma.'}
+        </p>
+      )}
       <ul className="mb-3 space-y-1 text-sm">
         {lista.map((x) => (
           <li key={x.id} className="flex items-center justify-between border-b py-1">
             <span>{x.nombre} {x.es_principal && <span className="text-xs text-gray-500">(principal)</span>}</span>
             {!x.es_principal && (
               <label className="flex items-center gap-1 text-xs">
-                <input type="checkbox" checked={x.activo} onChange={async (e) => { await supabase.from('sucursales').update({ activo: e.target.checked }).eq('id', x.id); cargar(); s.recargar() }} /> activa
+                <input type="checkbox" checked={x.activo} onChange={(e) => alternar(x, e.target.checked)} /> activa
               </label>
             )}
           </li>
@@ -217,7 +237,7 @@ function Sucursales() {
       </ul>
       <div className="flex gap-2">
         <Input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre de la nueva sucursal o bodega" />
-        <Boton onClick={agregar} disabled={!nombre.trim()}>Agregar</Boton>
+        <Boton onClick={agregar} disabled={!nombre.trim() || lleno}>Agregar</Boton>
       </div>
       <div className="mt-2"><Aviso>{error}</Aviso></div>
     </Tarjeta>

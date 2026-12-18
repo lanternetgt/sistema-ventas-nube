@@ -153,17 +153,25 @@ function Panel() {
                 <td>
                   <Select value={n.plan_id || ''} onChange={(e) => cambiarPlan(n, e.target.value)} className="py-1 text-sm" data-plan={n.codigo}>
                     <option value="">Sin límite</option>
-                    {planes.filter((p) => p.activo || p.id === n.plan_id).map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.max_usuarios})</option>)}
+                    {planes.filter((p) => p.activo || p.id === n.plan_id).map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.max_usuarios} u{p.max_sucursales ? ` · ${p.max_sucursales} suc` : ''})</option>)}
                   </Select>
                 </td>
                 <td className="whitespace-nowrap">
                   {(() => {
-                    const max = planes.find((p) => p.id === n.plan_id)?.max_usuarios
+                    const pl = planes.find((p) => p.id === n.plan_id)
+                    const max = pl?.max_usuarios
                     const act = Number(conteo[n.id]?.activos || 0)
+                    const maxS = pl?.max_sucursales
+                    const actS = Number(conteo[n.id]?.sucursales_activas || 0)
                     return (
-                      <Boton variante="texto" onClick={() => setVerUsuarios(n)} title="Ver y gestionar los usuarios de este negocio">
-                        👥 <span className={max && act >= max ? 'font-semibold text-amber-700' : ''}>{act}{max ? ` de ${max}` : ''}</span> activos
-                      </Boton>
+                      <>
+                        <Boton variante="texto" onClick={() => setVerUsuarios(n)} title="Ver y gestionar los usuarios de este negocio">
+                          👥 <span className={max && act >= max ? 'font-semibold text-amber-700' : ''}>{act}{max ? ` de ${max}` : ''}</span> activos
+                        </Boton>
+                        <div className="px-1 text-xs text-gray-500" title="Sucursales activas" data-sucursales={n.codigo}>
+                          🏪 <span className={maxS && actS >= maxS ? 'font-semibold text-amber-700' : ''}>{actS}{maxS ? ` de ${maxS}` : ''}</span> sucursal{actS === 1 ? '' : 'es'}
+                        </div>
+                      </>
                     )
                   })()}
                   <div><Boton variante="texto" onClick={() => setNuevoAdmin(n)}>👤 Crear administrador</Boton></div>
@@ -326,7 +334,7 @@ function CrearAdmin({ negocio, onCerrar }) {
 
 // Catálogo de planes: nombre y máximo de usuarios activos
 function Planes({ planes, negocios, onCambio }) {
-  const vacio = { nombre: '', max_usuarios: '', notas: '' }
+  const vacio = { nombre: '', max_usuarios: '', max_sucursales: '', notas: '' }
   const [f, setF] = useState(vacio)
   const [editando, setEditando] = useState(null) // id del plan que se edita
   const [error, setError] = useState('')
@@ -336,7 +344,9 @@ function Planes({ planes, negocios, onCambio }) {
     const max = Math.round(Number(f.max_usuarios))
     if (!f.nombre.trim()) return setError('Escribe el nombre del plan')
     if (!(max >= 1 && max <= 10000)) return setError('El máximo de usuarios debe estar entre 1 y 10000')
-    const datos = { nombre: f.nombre.trim(), max_usuarios: max, notas: f.notas || null }
+    const maxS = String(f.max_sucursales).trim() === '' ? null : Math.round(Number(f.max_sucursales))
+    if (maxS !== null && !(maxS >= 1 && maxS <= 1000)) return setError('El máximo de sucursales debe estar entre 1 y 1000, o vacío para no limitar')
+    const datos = { nombre: f.nombre.trim(), max_usuarios: max, max_sucursales: maxS, notas: f.notas || null }
     const { error } = editando
       ? await supabase.from('planes').update(datos).eq('id', editando)
       : await supabase.from('planes').insert(datos)
@@ -352,26 +362,28 @@ function Planes({ planes, negocios, onCambio }) {
   }
   return (
     <Tarjeta titulo="Planes">
-      <p className="mb-3 text-sm text-gray-500">Cada plan limita los usuarios <b>activos</b> de un negocio (desactivar a alguien libera su lugar). Un negocio sin plan no tiene límite. Si bajas el límite, nadie se desactiva: solo no se podrán crear ni activar más usuarios hasta quedar dentro.</p>
+      <p className="mb-3 text-sm text-gray-500">Cada plan limita los usuarios y las sucursales <b>activos</b> de un negocio (desactivar uno libera su lugar). Un negocio sin plan no tiene límite, y un plan sin máximo de sucursales no las limita. Si bajas el límite, nadie se desactiva: solo no se podrán crear ni activar más usuarios hasta quedar dentro.</p>
       <Tabla className="w-full text-sm">
-        <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="px-2 py-2">Plan</th><th>Usuarios activos</th><th>Negocios</th><th>Notas</th><th>Estado</th><th /></tr></thead>
+        <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="px-2 py-2">Plan</th><th>Usuarios activos</th><th>Sucursales activas</th><th>Negocios</th><th>Notas</th><th>Estado</th><th /></tr></thead>
         <tbody>
           {planes.map((p) => (
             <tr key={p.id} className={`border-t ${p.activo ? '' : 'text-gray-400'}`}>
               <td className="px-2 py-1.5 font-medium">{p.nombre}</td>
               <td>hasta {p.max_usuarios}</td>
+              <td>{p.max_sucursales ? `hasta ${p.max_sucursales}` : 'sin límite'}</td>
               <td>{usoDe(p.id)}</td>
               <td className="text-gray-500">{p.notas || ''}</td>
               <td><Boton variante="texto" onClick={() => alternar(p)} title={p.activo ? 'Clic para dejar de ofrecerlo (los negocios que lo tienen lo conservan)' : 'Clic para volver a ofrecerlo'}>{p.activo ? 'Disponible' : 'Retirado'}</Boton></td>
-              <td className="text-right"><Boton variante="texto" onClick={() => { setEditando(p.id); setF({ nombre: p.nombre, max_usuarios: String(p.max_usuarios), notas: p.notas || '' }); setError('') }}>Editar</Boton></td>
+              <td className="text-right"><Boton variante="texto" onClick={() => { setEditando(p.id); setF({ nombre: p.nombre, max_usuarios: String(p.max_usuarios), max_sucursales: p.max_sucursales ? String(p.max_sucursales) : '', notas: p.notas || '' }); setError('') }}>Editar</Boton></td>
             </tr>
           ))}
-          {!planes.length && <tr><td colSpan={6} className="py-4 text-center text-gray-500">Sin planes: todos los negocios trabajan sin límite de usuarios.</td></tr>}
+          {!planes.length && <tr><td colSpan={7} className="py-4 text-center text-gray-500">Sin planes: todos los negocios trabajan sin límite de usuarios ni sucursales.</td></tr>}
         </tbody>
       </Tabla>
-      <div className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_10rem_1fr_auto]" data-form-plan>
+      <div className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_9rem_9rem_1fr_auto]" data-form-plan>
         <Campo etiqueta={editando ? 'Nombre del plan (editando)' : 'Nuevo plan'}><Input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="Ej.: Básico" /></Campo>
         <Campo etiqueta="Máx. usuarios activos"><Input type="number" min="1" max="10000" value={f.max_usuarios} onChange={(e) => setF({ ...f, max_usuarios: e.target.value })} /></Campo>
+        <Campo etiqueta="Máx. sucursales activas"><Input type="number" min="1" max="1000" value={f.max_sucursales} onChange={(e) => setF({ ...f, max_sucursales: e.target.value })} placeholder="Sin límite" /></Campo>
         <Campo etiqueta="Notas"><Input value={f.notas} onChange={(e) => setF({ ...f, notas: e.target.value })} placeholder="Precio, condiciones…" /></Campo>
         <div className="flex gap-2">
           {editando && <Boton variante="secundario" onClick={() => { setEditando(null); setF(vacio); setError('') }}>Cancelar</Boton>}

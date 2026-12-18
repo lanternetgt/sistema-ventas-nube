@@ -2,7 +2,7 @@
 --  INSTALACIÓN NUEVA — PARTE 3 de 5
 --  Solo para un proyecto de Supabase VACÍO. Ejecuta las partes en orden
 --  (1, 2, ...) en SQL Editor → "Run". No ejecutes después los ACTUALIZAR_00xx:
---  estas partes ya los incluyen (migraciones 0001 a 0036).
+--  estas partes ya los incluyen (migraciones 0001 a 0037).
 --  Contiene: 0009_envios.sql, 0010_gastos.sql, 0011_reportes.sql, 0012_inventario_config.sql, 0013_envios_tarjetas.sql, 0014_fotos_entrega.sql, 0015_orden_lineas.sql, 0016_catalogo_conteo.sql, 0017_resumen_compatible.sql, 0018_resumen_pagos_rango.sql, 0019_respaldo_escritura.sql, 0020_respaldo_controlado.sql, 0021_inactividad.sql
 -- =====================================================================
 
