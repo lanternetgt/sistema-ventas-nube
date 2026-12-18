@@ -254,9 +254,10 @@ function config(negocio, doc) {
   const direccion = suc?.direccion || negocio?.direccion
   const telefono = suc?.telefono || negocio?.telefono
   return {
-    nombre: (negocio?.nombre_comercial || negocio?.nombre || '').toUpperCase(),
+    // Con nombre comercial propio la sucursal se presenta como otro negocio
+    nombre: (suc?.nombre_comercial || negocio?.nombre_comercial || negocio?.nombre || '').toUpperCase(),
     lineas: [
-      varias && suc ? `Sucursal ${suc.nombre}` : null,
+      varias && suc && !suc.es_principal && !suc.nombre_comercial ? `Sucursal ${suc.nombre}` : null,
       direccion,
       ...(r.lineas_extra || []),
       telefono ? `Teléfonos: ${telefono}` : null,

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useSesion } from '../lib/sesion'
 import { useCatalogo } from '../lib/catalogo'
 import { intentarSalir } from '../lib/salida'
+import { nombreComercial } from '../lib/negocio'
 import Conexion from './Conexion'
 
 // Mismo menú, íconos, colores y descripciones del sistema anterior (dynamic-nav.js e index.html).
@@ -147,7 +148,7 @@ export function Encabezado({ titulo, subtitulo, derecha, mostrarInicio = true })
           {derecha}
           {s.sucursales.length > 1 && (
             <select
-              className="hidden rounded-lg border border-gray-300 px-2 py-2 text-sm text-gray-700 sm:block"
+              className="max-w-[9rem] rounded-lg border border-gray-300 px-2 py-2 text-sm text-gray-700 sm:max-w-none"
               value={s.sucursalId || ''}
               onChange={(e) => s.setSucursalId(e.target.value)}
               title="Sucursal"
@@ -245,7 +246,7 @@ function BarraCompacta({ visible }) {
   const [abierto, setAbierto] = useState(false)
   const opciones = opcionesMenu(s)
   const actual = opcionDeRuta(opciones, pathname)
-  const nombre = s.negocio?.nombre_comercial || s.negocio?.nombre
+  const nombre = nombreComercial(s.negocio, s.sucursal)
 
   useEffect(() => {
     if (!visible) setAbierto(false)
@@ -384,7 +385,8 @@ export default function Layout() {
   const { sincronizando } = useCatalogo()
   const { pathname } = useLocation()
   const actual = opcionDeRuta(MENU, pathname)
-  const nombre = s.negocio?.nombre_comercial || s.negocio?.nombre
+  const nombre = nombreComercial(s.negocio, s.sucursal)
+  useEffect(() => { if (nombre) document.title = nombre }, [nombre])
   const esInicio = pathname === '/'
 
   // Cada pantalla nueva empieza desde arriba

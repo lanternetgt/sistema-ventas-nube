@@ -15,6 +15,12 @@ export function normalizarUsuario(u) {
     .replace(/[^a-z0-9._-]/g, '')
 }
 
+// Nombre con el que se presenta la sucursal: el suyo propio si lo tiene
+// (como si fuera otro negocio) o, si no, el del negocio.
+export function nombreComercial(negocio, sucursal) {
+  return sucursal?.nombre_comercial || negocio?.nombre_comercial || negocio?.nombre || ''
+}
+
 export function correoInterno(usuario, codigo) {
   return `${normalizarUsuario(usuario)}@${codigo}.${DOMINIO_INTERNO}`
 }

@@ -1340,4 +1340,18 @@ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 39. nombre comercial por sucursal
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v_neg uuid := public.mi_negocio(); v uuid; r jsonb;
+begin
+  insert into public.sucursales (negocio_id, nombre, nombre_comercial) values (v_neg, 'Lanternet', 'Lanternet') returning id into v;
+  r := public.mi_sesion();
+  assert exists (select 1 from jsonb_array_elements(r->'sucursales_negocio') e where e->>'nombre_comercial' = 'Lanternet'), 'sesión con nombre comercial';
+  perform public.eliminar_sucursal(v);
+  raise notice 'OK 39 sucursales: nombre comercial en la sesión';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

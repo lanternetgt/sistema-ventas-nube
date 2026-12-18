@@ -559,7 +559,7 @@ function SucursalesNegocio({ negocio, plan, onCerrar }) {
             <tbody>
               {(lista || []).map((x) => (
                 <tr key={x.id} className={`border-t ${x.activo ? '' : 'text-gray-400'}`}>
-                  <td className="px-3 py-1.5 font-medium">{x.nombre}{x.es_principal && <span className="text-xs font-normal text-gray-500"> (principal)</span>}</td>
+                  <td className="px-3 py-1.5 font-medium">{x.nombre}{x.es_principal && <span className="text-xs font-normal text-gray-500"> (principal)</span>}{x.nombre_comercial && <div className="text-xs font-normal text-blue-600">como «{x.nombre_comercial}»</div>}</td>
                   <td>{x.direccion || '—'}</td>
                   <td>{x.telefono || '—'}</td>
                   <td>{x.activo ? 'Activa' : 'Inactiva'}</td>

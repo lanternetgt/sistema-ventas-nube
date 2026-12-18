@@ -240,6 +240,7 @@ function Sucursales() {
               <div className="font-medium">
                 {x.nombre} {x.es_principal && <span className="text-xs font-normal text-gray-500">(principal)</span>}
                 {!x.activo && <span className="ml-1 rounded bg-gray-100 px-1.5 text-xs font-normal text-gray-500">inactiva</span>}
+                {x.nombre_comercial && <span className="ml-1 text-xs font-normal text-blue-600">se presenta como «{x.nombre_comercial}»</span>}
               </div>
               <div className="text-xs text-gray-500">
                 {[x.direccion, x.telefono && `Tel. ${x.telefono}`].filter(Boolean).join(' · ') || 'Sin dirección ni teléfono: sus recibos usan los del negocio'}
@@ -290,7 +291,7 @@ function EditarSucursal({ datos, onCerrar, onListo }) {
     const nombre = f.nombre.trim()
     if (!nombre) return setError('Escribe el nombre de la sucursal')
     const { error } = await supabase.from('sucursales')
-      .update({ nombre, direccion: f.direccion?.trim() || null, telefono: f.telefono?.trim() || null })
+      .update({ nombre, nombre_comercial: f.nombre_comercial?.trim() || null, direccion: f.direccion?.trim() || null, telefono: f.telefono?.trim() || null })
       .eq('id', f.id)
     if (error) return setError(/duplicate|unique/i.test(error.message) ? 'Ya existe una sucursal con ese nombre' : convertirError(error).message)
     onListo(nombre)
@@ -298,7 +299,10 @@ function EditarSucursal({ datos, onCerrar, onListo }) {
   return (
     <Modal abierto titulo={`Datos de ${datos.nombre}`} onCerrar={onCerrar} ancho="max-w-lg">
       <div className="space-y-3" data-editar-sucursal>
-        <Campo etiqueta="Nombre"><Input value={f.nombre} onChange={c('nombre')} autoFocus /></Campo>
+        <Campo etiqueta="Nombre" ayuda="Para identificarla dentro del sistema (selector, reportes, traslados)."><Input value={f.nombre} onChange={c('nombre')} autoFocus /></Campo>
+        <Campo etiqueta="Nombre comercial (opcional)" ayuda="Si lo llenas, la sucursal se presenta con este nombre en el banner y en sus recibos, como si fuera otro negocio. Vacío: se usa el nombre del negocio.">
+          <Input value={f.nombre_comercial || ''} onChange={c('nombre_comercial')} maxLength={80} placeholder={'Ej.: Lanternet'} />
+        </Campo>
         <Campo etiqueta="Dirección" ayuda="Sale en los recibos, cotizaciones, envíos y abonos de esta sucursal (carta y térmica). Vacía: se usa la del negocio.">
           <Input value={f.direccion || ''} onChange={c('direccion')} />
         </Campo>
