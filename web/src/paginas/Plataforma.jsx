@@ -3,7 +3,7 @@ import { supabase, rpc, convertirError } from '../lib/supabase'
 import { useSesion } from '../lib/sesion'
 import { enlaceNegocio, normalizarUsuario } from '../lib/negocio'
 import { funcionUsuarios } from './Usuarios'
-import { Aviso, Boton, Campo, Input, Modal, Tarjeta } from '../componentes/ui'
+import { Aviso, Boton, Campo, Input, Modal, Select, Tarjeta } from '../componentes/ui'
 import { Fondo } from '../componentes/Layout'
 import { prepararImagen } from '../lib/imagenes'
 import Tabla from '../componentes/Tabla'
@@ -58,7 +58,12 @@ function Panel() {
   const [nuevoAdmin, setNuevoAdmin] = useState(null)
   const [errorLista, setErrorLista] = useState('')
   const [respaldos, setRespaldos] = useState({}) // negocio_id → { ultimo, total }
+  const [planes, setPlanes] = useState([])
+  const [conteo, setConteo] = useState({}) // negocio_id → { activos, total }
+  const [verUsuarios, setVerUsuarios] = useState(null)
   const cargar = () => {
+    supabase.from('planes').select('*').order('max_usuarios').then(({ data }) => setPlanes(data || []))
+    supabase.rpc('sa_conteo_usuarios').then(({ data }) => setConteo(Object.fromEntries((data || []).map((r) => [r.negocio_id, r]))))
     supabase
       .from('negocios')
       .select('*')
@@ -99,6 +104,11 @@ function Panel() {
     await supabase.from('negocios').update({ activo: !n.activo }).eq('id', n.id)
     cargar()
   }
+  const cambiarPlan = async (n, planId) => {
+    const { error } = await supabase.from('negocios').update({ plan_id: planId || null }).eq('id', n.id)
+    if (error) setErrorLista(`No se pudo cambiar el plan: ${error.message}`)
+    cargar()
+  }
   const alternarRespaldo = async (n) => {
     const { error } = await supabase.from('negocios').update({ respaldo_habilitado: !n.respaldo_habilitado }).eq('id', n.id)
     if (error) setErrorLista(`No se pudo cambiar el respaldo: ${error.message}`)
@@ -106,7 +116,7 @@ function Panel() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4">
+    <div className="mx-auto max-w-6xl space-y-4 p-4">
       <Fondo />
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Plataforma — negocios</h1>
@@ -132,7 +142,7 @@ function Panel() {
       <Tarjeta titulo="Negocios" acciones={<Boton variante="secundario" onClick={cargar}>↻ Actualizar</Boton>}>
         {errorLista && <div className="mb-3"><Aviso>{errorLista}</Aviso></div>}
         <Tabla className="w-full text-sm">
-          <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="px-2 py-2">Logo</th><th className="py-2">Código</th><th>Nombre</th><th>Imagen</th><th>Usuarios</th><th>Enlace</th><th>Respaldo</th><th>Estado</th></tr></thead>
+          <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="px-2 py-2">Logo</th><th className="py-2">Código</th><th>Nombre</th><th>Imagen</th><th>Plan</th><th>Usuarios</th><th>Enlace</th><th>Respaldo</th><th>Estado</th></tr></thead>
           <tbody>
             {negocios.map((n) => (
               <tr key={n.id} className="border-t">
@@ -140,7 +150,24 @@ function Panel() {
                 <td className="py-1.5 font-medium">{n.codigo}</td>
                 <td>{n.nombre}</td>
                 <td><Boton variante="texto" onClick={() => setMarca(n)}>🎨 Logo y fondo</Boton></td>
-                <td><Boton variante="texto" onClick={() => setNuevoAdmin(n)}>👤 Crear administrador</Boton></td>
+                <td>
+                  <Select value={n.plan_id || ''} onChange={(e) => cambiarPlan(n, e.target.value)} className="py-1 text-sm" data-plan={n.codigo}>
+                    <option value="">Sin límite</option>
+                    {planes.filter((p) => p.activo || p.id === n.plan_id).map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.max_usuarios})</option>)}
+                  </Select>
+                </td>
+                <td className="whitespace-nowrap">
+                  {(() => {
+                    const max = planes.find((p) => p.id === n.plan_id)?.max_usuarios
+                    const act = Number(conteo[n.id]?.activos || 0)
+                    return (
+                      <Boton variante="texto" onClick={() => setVerUsuarios(n)} title="Ver y gestionar los usuarios de este negocio">
+                        👥 <span className={max && act >= max ? 'font-semibold text-amber-700' : ''}>{act}{max ? ` de ${max}` : ''}</span> activos
+                      </Boton>
+                    )
+                  })()}
+                  <div><Boton variante="texto" onClick={() => setNuevoAdmin(n)}>👤 Crear administrador</Boton></div>
+                </td>
                 <td><Boton variante="texto" onClick={() => navigator.clipboard.writeText(enlaceNegocio(n.codigo))}>Copiar enlace</Boton></td>
                 <td>
                   <Boton
@@ -160,12 +187,14 @@ function Panel() {
               </tr>
             ))}
             {!negocios.length && !errorLista && (
-              <tr><td colSpan={8} className="py-6 text-center text-gray-500">Todavía no hay negocios registrados.</td></tr>
+              <tr><td colSpan={9} className="py-6 text-center text-gray-500">Todavía no hay negocios registrados.</td></tr>
             )}
           </tbody>
         </Tabla>
       </Tarjeta>
-      <CrearAdmin negocio={nuevoAdmin} onCerrar={() => setNuevoAdmin(null)} />
+      <Planes planes={planes} negocios={negocios} onCambio={cargar} />
+      <CrearAdmin negocio={nuevoAdmin} onCerrar={() => { setNuevoAdmin(null); cargar() }} />
+      <UsuariosNegocio negocio={verUsuarios} plan={planes.find((p) => p.id === verUsuarios?.plan_id)} onCerrar={() => { setVerUsuarios(null); cargar() }} />
       <EditarMarca negocio={marca} onCerrar={() => setMarca(null)} onListo={() => { setMarca(null); cargar() }} />
     </div>
   )
@@ -290,6 +319,178 @@ function CrearAdmin({ negocio, onCerrar }) {
           <Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>
           <Boton onClick={crear} disabled={trabajando || !f.usuario}>{trabajando ? 'Creando…' : 'Crear administrador'}</Boton>
         </div>
+      </div>
+    </Modal>
+  )
+}
+
+// Catálogo de planes: nombre y máximo de usuarios activos
+function Planes({ planes, negocios, onCambio }) {
+  const vacio = { nombre: '', max_usuarios: '', notas: '' }
+  const [f, setF] = useState(vacio)
+  const [editando, setEditando] = useState(null) // id del plan que se edita
+  const [error, setError] = useState('')
+  const usoDe = (id) => negocios.filter((n) => n.plan_id === id).length
+  const guardar = async () => {
+    setError('')
+    const max = Math.round(Number(f.max_usuarios))
+    if (!f.nombre.trim()) return setError('Escribe el nombre del plan')
+    if (!(max >= 1 && max <= 10000)) return setError('El máximo de usuarios debe estar entre 1 y 10000')
+    const datos = { nombre: f.nombre.trim(), max_usuarios: max, notas: f.notas || null }
+    const { error } = editando
+      ? await supabase.from('planes').update(datos).eq('id', editando)
+      : await supabase.from('planes').insert(datos)
+    if (error) return setError(/duplicate|unique/i.test(error.message) ? 'Ya existe un plan con ese nombre' : error.message)
+    setF(vacio)
+    setEditando(null)
+    onCambio()
+  }
+  const alternar = async (p) => {
+    const { error } = await supabase.from('planes').update({ activo: !p.activo }).eq('id', p.id)
+    if (error) setError(error.message)
+    onCambio()
+  }
+  return (
+    <Tarjeta titulo="Planes">
+      <p className="mb-3 text-sm text-gray-500">Cada plan limita los usuarios <b>activos</b> de un negocio (desactivar a alguien libera su lugar). Un negocio sin plan no tiene límite. Si bajas el límite, nadie se desactiva: solo no se podrán crear ni activar más usuarios hasta quedar dentro.</p>
+      <Tabla className="w-full text-sm">
+        <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="px-2 py-2">Plan</th><th>Usuarios activos</th><th>Negocios</th><th>Notas</th><th>Estado</th><th /></tr></thead>
+        <tbody>
+          {planes.map((p) => (
+            <tr key={p.id} className={`border-t ${p.activo ? '' : 'text-gray-400'}`}>
+              <td className="px-2 py-1.5 font-medium">{p.nombre}</td>
+              <td>hasta {p.max_usuarios}</td>
+              <td>{usoDe(p.id)}</td>
+              <td className="text-gray-500">{p.notas || ''}</td>
+              <td><Boton variante="texto" onClick={() => alternar(p)} title={p.activo ? 'Clic para dejar de ofrecerlo (los negocios que lo tienen lo conservan)' : 'Clic para volver a ofrecerlo'}>{p.activo ? 'Disponible' : 'Retirado'}</Boton></td>
+              <td className="text-right"><Boton variante="texto" onClick={() => { setEditando(p.id); setF({ nombre: p.nombre, max_usuarios: String(p.max_usuarios), notas: p.notas || '' }); setError('') }}>Editar</Boton></td>
+            </tr>
+          ))}
+          {!planes.length && <tr><td colSpan={6} className="py-4 text-center text-gray-500">Sin planes: todos los negocios trabajan sin límite de usuarios.</td></tr>}
+        </tbody>
+      </Tabla>
+      <div className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_10rem_1fr_auto]" data-form-plan>
+        <Campo etiqueta={editando ? 'Nombre del plan (editando)' : 'Nuevo plan'}><Input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="Ej.: Básico" /></Campo>
+        <Campo etiqueta="Máx. usuarios activos"><Input type="number" min="1" max="10000" value={f.max_usuarios} onChange={(e) => setF({ ...f, max_usuarios: e.target.value })} /></Campo>
+        <Campo etiqueta="Notas"><Input value={f.notas} onChange={(e) => setF({ ...f, notas: e.target.value })} placeholder="Precio, condiciones…" /></Campo>
+        <div className="flex gap-2">
+          {editando && <Boton variante="secundario" onClick={() => { setEditando(null); setF(vacio); setError('') }}>Cancelar</Boton>}
+          <Boton onClick={guardar}>{editando ? 'Guardar' : '+ Crear plan'}</Boton>
+        </div>
+      </div>
+      <div className="mt-2"><Aviso>{error}</Aviso></div>
+    </Tarjeta>
+  )
+}
+
+// Usuarios de un negocio: cambiar nombre de usuario, restablecer contraseña, activar o desactivar
+function UsuariosNegocio({ negocio, plan, onCerrar }) {
+  const [lista, setLista] = useState(null)
+  const [error, setError] = useState('')
+  const [ok, setOk] = useState('')
+  const [accion, setAccion] = useState(null) // { tipo: 'usuario' | 'password', u, valor }
+  const [trabajando, setTrabajando] = useState(false)
+  const cargar = () => {
+    if (!negocio) return
+    rpc('sa_usuarios', { p_negocio: negocio.id }).then(setLista).catch((e) => setError(e.message))
+  }
+  useEffect(() => { setLista(null); setError(''); setOk(''); setAccion(null); cargar() }, [negocio?.id])
+  if (!negocio) return null
+  const activos = (lista || []).filter((u) => u.activo).length
+  const adminsActivos = (lista || []).filter((u) => u.activo && u.es_admin).length
+
+  const ejecutar = async (fn, mensaje) => {
+    setError('')
+    setOk('')
+    setTrabajando(true)
+    try {
+      await fn()
+      setOk(mensaje)
+      setAccion(null)
+      cargar()
+    } catch (e) {
+      setError(convertirError(e).message)
+    } finally {
+      setTrabajando(false)
+    }
+  }
+  const guardarAccion = () => {
+    const { tipo, u, valor } = accion
+    if (tipo === 'usuario') {
+      const nuevo = normalizarUsuario(valor)
+      return ejecutar(() => rpc('sa_cambiar_usuario', { p_usuario: u.id, p_nuevo: nuevo }), `${u.nombre} ahora entra como "${nuevo}" (misma contraseña).`)
+    }
+    if (valor.length < 6) return setError('La contraseña debe tener al menos 6 caracteres')
+    return ejecutar(() => funcionUsuarios({ accion: 'password', usuario_id: u.id, password: valor }), `Contraseña de ${u.usuario} restablecida. Compártela por un medio seguro.`)
+  }
+  const alternar = (u) =>
+    ejecutar(() => funcionUsuarios({ accion: u.activo ? 'desactivar' : 'activar', usuario_id: u.id }), `${u.usuario} ${u.activo ? 'desactivado' : 'activado'}.`)
+
+  return (
+    <Modal abierto titulo={`Usuarios de ${negocio.nombre}`} onCerrar={onCerrar} ancho="max-w-4xl">
+      <div className="space-y-4" data-usuarios-negocio>
+        <p className="text-sm text-gray-600">
+          Activos: <b>{lista ? activos : '…'}{plan ? ` de ${plan.max_usuarios}` : ''}</b>{plan ? ` (plan ${plan.nombre})` : ' (sin límite)'}.
+          Aquí se cambia el nombre de usuario y la contraseña de los administradores; las demás contraseñas también las puede cambiar el negocio.
+        </p>
+        <Aviso>{error}</Aviso>
+        <Aviso tipo="ok">{ok}</Aviso>
+        <div className="overflow-x-auto rounded-xl border">
+          <Tabla className="w-full text-sm" exportar={`Usuarios ${negocio.codigo}`}>
+            <thead className="bg-gray-100 text-left text-sm text-gray-600">
+              <tr><th className="px-3 py-2">Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th className="text-right">Acciones</th></tr>
+            </thead>
+            <tbody>
+              {(lista || []).map((u) => {
+                const ultimoAdmin = u.es_admin && u.activo && adminsActivos <= 1
+                return (
+                  <tr key={u.id} className={`border-t ${u.activo ? '' : 'text-gray-400'}`}>
+                    <td className="px-3 py-1.5 font-medium">{u.usuario}</td>
+                    <td>{u.nombre}</td>
+                    <td>{u.rol || '—'}{u.es_admin && ' 👑'}</td>
+                    <td>{u.activo ? 'Activo' : 'Inactivo'}</td>
+                    <td className="whitespace-nowrap">{u.ultimo_acceso ? fechaHora(u.ultimo_acceso) : 'Nunca'}</td>
+                    <td className="whitespace-nowrap text-right">
+                      <Boton variante="texto" onClick={() => { setAccion({ tipo: 'usuario', u, valor: u.usuario }); setError(''); setOk('') }}>✏️ Usuario</Boton>
+                      <Boton variante="texto" onClick={() => { setAccion({ tipo: 'password', u, valor: '' }); setError(''); setOk('') }}>🔑 Contraseña</Boton>
+                      <Boton variante="texto" disabled={trabajando || ultimoAdmin} title={ultimoAdmin ? 'Es el único administrador activo del negocio' : ''} onClick={() => alternar(u)}>
+                        {u.activo ? 'Desactivar' : 'Activar'}
+                      </Boton>
+                    </td>
+                  </tr>
+                )
+              })}
+              {lista && !lista.length && <tr><td colSpan={6} className="py-6 text-center text-gray-500">Este negocio no tiene usuarios.</td></tr>}
+              {!lista && !error && <tr><td colSpan={6} className="py-6 text-center text-gray-500">Cargando…</td></tr>}
+            </tbody>
+          </Tabla>
+        </div>
+
+        {accion && (
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-3" data-accion-usuario>
+            <p className="mb-2 text-sm font-medium text-blue-900">
+              {accion.tipo === 'usuario'
+                ? `Nuevo nombre de usuario para ${accion.u.nombre} (con él inicia sesión; la contraseña no cambia)`
+                : `Nueva contraseña para ${accion.u.usuario}${accion.u.es_admin ? ' (administrador)' : ''}`}
+            </p>
+            <div className="flex flex-wrap items-end gap-2">
+              <Input
+                autoFocus
+                className="max-w-xs"
+                value={accion.valor}
+                onChange={(e) => setAccion({ ...accion, valor: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && guardarAccion()}
+                autoComplete="off"
+              />
+              {accion.tipo === 'usuario' && accion.valor && normalizarUsuario(accion.valor) !== accion.valor && (
+                <span className="text-xs text-gray-500">Entrará como: {normalizarUsuario(accion.valor)}</span>
+              )}
+              <Boton variante="secundario" onClick={() => setAccion(null)}>Cancelar</Boton>
+              <Boton onClick={guardarAccion} disabled={trabajando || !accion.valor.trim()}>{trabajando ? 'Guardando…' : 'Guardar'}</Boton>
+            </div>
+          </div>
+        )}
+        <div className="flex justify-end"><Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton></div>
       </div>
     </Modal>
   )

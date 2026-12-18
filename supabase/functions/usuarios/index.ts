@@ -1,4 +1,5 @@
 // Edge Function "usuarios": crear usuarios, cambiar contraseñas y activar/desactivar.
+// Desde la 0036: la contraseña de un administrador solo la cambia el superadmin o él mismo.
 // Necesita la llave de servicio, por eso vive en el servidor y no en el navegador.
 // Supabase provee las llaves automáticamente: las nuevas (SUPABASE_PUBLISHABLE_KEYS y
 // SUPABASE_SECRET_KEYS) o las anteriores (SUPABASE_ANON_KEY y SUPABASE_SERVICE_ROLE_KEY).
@@ -129,7 +130,8 @@ Deno.serve(async (req) => {
       })
       if (eIns) {
         await admin.auth.admin.deleteUser(creado.user.id)
-        return responder({ error: 'No se pudo registrar el usuario: ' + eIns.message }, 400)
+        const msg = /plan .* permite/i.test(eIns.message) ? eIns.message : 'No se pudo registrar el usuario: ' + eIns.message
+        return responder({ error: msg }, 400)
       }
       await admin.from('auditoria').insert({ negocio_id: negocioId, usuario_id: quien.user.id, accion: 'crear_usuario', tabla: 'usuarios', registro_id: creado.user.id, detalle: { usuario, rol: rol.id } })
       return responder({ id: creado.user.id, usuario })
@@ -141,15 +143,25 @@ Deno.serve(async (req) => {
     if ((objetivo as any).roles?.es_admin && !llamadorEsAdmin) return responder({ error: 'Solo un administrador puede modificar a otro administrador' }, 403)
 
     if (accion === 'password') {
+      // La contraseña de un administrador solo la restablece el superadministrador
+      // (o él mismo): así un administrador no puede tomar la cuenta de otro.
+      if ((objetivo as any).roles?.es_admin && !esSuper && objetivo.id !== quien.user.id) {
+        return responder({ error: 'La contraseña de un administrador solo se restablece desde la plataforma (superadministrador)' }, 403)
+      }
       if (String(body.password || '').length < 6) return responder({ error: 'La contraseña debe tener al menos 6 caracteres' }, 400)
       const { error } = await admin.auth.admin.updateUserById(objetivo.id, { password: body.password })
       if (error) return responder({ error: error.message }, 400)
     } else if (accion === 'desactivar' || accion === 'activar') {
       if (objetivo.id === quien.user.id) return responder({ error: 'No puedes desactivarte a ti mismo' }, 400)
       const activo = accion === 'activar'
+      // Primero la tabla: ahí se revisan el límite del plan y que quede un administrador activo
+      const { error: eTabla } = await admin.from('usuarios').update({ activo }).eq('id', objetivo.id)
+      if (eTabla) return responder({ error: eTabla.message }, 400)
       const { error } = await admin.auth.admin.updateUserById(objetivo.id, { ban_duration: activo ? 'none' : '876000h' })
-      if (error) return responder({ error: error.message }, 400)
-      await admin.from('usuarios').update({ activo }).eq('id', objetivo.id)
+      if (error) {
+        await admin.from('usuarios').update({ activo: !activo }).eq('id', objetivo.id)
+        return responder({ error: error.message }, 400)
+      }
     } else {
       return responder({ error: 'Acción no válida' }, 400)
     }

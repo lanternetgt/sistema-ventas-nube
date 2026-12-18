@@ -7,6 +7,10 @@ do $$ begin
 end $$;
 create schema if not exists auth;
 create table if not exists auth.users (id uuid primary key, email text unique, encrypted_password text);
+alter table auth.users add column if not exists raw_user_meta_data jsonb,
+  add column if not exists last_sign_in_at timestamptz, add column if not exists updated_at timestamptz;
+create table if not exists auth.identities (id uuid primary key default gen_random_uuid(), user_id uuid not null,
+  provider text not null default 'email', identity_data jsonb, updated_at timestamptz);
 create or replace function auth.uid() returns uuid language sql stable as
 $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 -- auth.jwt(): en las pruebas el nivel de verificación ('aal1'/'aal2') se indica con request.jwt.claim.aal

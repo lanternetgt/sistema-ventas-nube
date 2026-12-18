@@ -21,7 +21,7 @@ sistema-ventas-nube/
 │   │   ├── 0006_marca.sql             logo, fondo, color y eslogan por negocio (solo superadmin)
 │   │   ├── 0007_permisos_tablas.sql   acceso a tablas para la API (proyectos nuevos de Supabase)
 │   │   └── 0008_credito_consultas.sql consultas de Cuentas Crédito, Pagos Crédito y Estado de Cuenta
-│   ├── INSTALAR_PARTE_1..5.sql ← instalación NUEVA completa (0001 a 0035) en 5 partes
+│   ├── INSTALAR_PARTE_1..5.sql ← instalación NUEVA completa (0001 a 0036) en 5 partes
 │   ├── INSTALAR_TODO.sql  ← lo mismo en un solo archivo (para psql; el SQL Editor puede rechazarlo por tamaño)
 │   ├── ACTUALIZAR_00xx.sql ← solo para una base YA instalada, una por una y en orden
 │   ├── VERIFICAR_SEGURIDAD.sql ← informe de seguridad (solo lectura) para correr en el SQL Editor
@@ -38,7 +38,7 @@ sistema-ventas-nube/
 1. Supabase → **SQL Editor** → **New query**.
 2. Abre `supabase/INSTALAR_PARTE_1.sql`, copia **todo**, pégalo y presiona **Run**. Debe terminar en *Success*.
    Repite con `INSTALAR_PARTE_2.sql`, `INSTALAR_PARTE_3.sql`, `INSTALAR_PARTE_4.sql` e `INSTALAR_PARTE_5.sql`, en ese orden (cada una en una consulta nueva).
-   - Ya incluyen todas las actualizaciones (0001 a 0035): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
+   - Ya incluyen todas las actualizaciones (0001 a 0036): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
    - Crea tablas, reglas de seguridad, funciones y el depósito de imágenes `marcas` (Storage).
    - Ejecútalo una sola vez en el proyecto vacío. Si algo falla a la mitad, no queda nada instalado a medias.
 3. **Authentication → Sign In / Providers → Email**:
@@ -60,6 +60,8 @@ select id, 'Wilver' from auth.users where email = 'TU-CORREO@ejemplo.com';
 3. En la configuración de la función, **desactiva "Verify JWT with legacy secret"** (o "Enforce JWT verification"). Con las llaves nuevas (`sb_publishable_…`) esa verificación no aplica; la función verifica la sesión por su cuenta.
 
 Con la CLI es: `npx supabase functions deploy usuarios --no-verify-jwt`.
+
+**Al actualizar la función** (por ejemplo con la 0036): en **Edge Functions → usuarios → Code**, reemplaza todo por el contenido nuevo de `supabase/functions/usuarios/index.ts` y pulsa **Deploy**. La llave `CLAVE_SERVICIO` y la configuración de JWT se conservan.
 
 Si al crear un usuario aparece **"La función no tiene una llave secreta válida"**:
 1. En **Project Settings → API Keys**, copia una *Secret key* (`sb_secret_…`).

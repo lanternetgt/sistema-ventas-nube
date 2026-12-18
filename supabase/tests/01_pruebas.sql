@@ -1102,4 +1102,119 @@ do $$ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 36. planes, límite de usuarios y superadmin
+-- Usuarios extra del negocio A (sin plan: sin límite)
+insert into auth.users (id, email) values
+ ('00000000-0000-0000-0000-0000000000c1', 'cajero1@ferre-a.pos.local'),
+ ('00000000-0000-0000-0000-0000000000c2', 'cajero2@ferre-a.pos.local');
+insert into auth.identities (user_id, provider, identity_data)
+select id, 'email', jsonb_build_object('email', email) from auth.users where id in ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000c2');
+insert into public.usuarios (id, negocio_id, usuario, nombre, rol_id, activo)
+select '00000000-0000-0000-0000-0000000000c1', n.id, 'cajero1', 'Cajero 1', (select id from roles where negocio_id = n.id and nombre = 'Vendedor'), true from negocios n where codigo = 'ferre-a';
+
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');
+set role authenticated;
+do $$
+declare v_neg uuid := (select id from negocios where codigo = 'ferre-a'); v_plan uuid; n int; r jsonb;
+begin
+  -- El superadmin crea un plan y lo asigna
+  insert into public.planes (nombre, max_usuarios) values ('Prueba 4', 4) returning id into v_plan;
+  update public.negocios set plan_id = v_plan where id = v_neg;
+  select count(*) into n from public.sa_usuarios(v_neg);
+  assert n >= 3, 'sa_usuarios lista los usuarios';
+  assert exists (select 1 from public.sa_conteo_usuarios() where negocio_id = v_neg and activos = 4), 'conteo';
+  -- Cambiar el nombre de usuario: tabla y correo interno juntos
+  r := public.sa_cambiar_usuario('00000000-0000-0000-0000-0000000000c1', 'Caja.Principal');
+  assert r->>'usuario' = 'caja.principal', 'nombre normalizado';
+  begin
+    perform public.sa_cambiar_usuario('00000000-0000-0000-0000-0000000000c1', 'admin');
+    raise exception 'debía rechazar repetido';
+  exception when raise_exception then
+    if sqlerrm not like 'Ya existe el usuario "admin"%' then raise; end if;
+  end;
+  begin
+    perform public.sa_cambiar_usuario('00000000-0000-0000-0000-0000000000c1', 'mal usuario!');
+    raise exception 'debía rechazar inválido';
+  exception when raise_exception then
+    if sqlerrm not like 'Usuario no válido%' then raise; end if;
+  end;
+end $$;
+reset role;
+do $$ begin
+  assert (select email from auth.users where id = '00000000-0000-0000-0000-0000000000c1') = 'caja.principal@ferre-a.pos.local', 'correo interno';
+  assert (select identity_data->>'email' from auth.identities where user_id = '00000000-0000-0000-0000-0000000000c1') = 'caja.principal@ferre-a.pos.local', 'identidad';
+  assert exists (select 1 from public.auditoria where accion = 'cambiar_nombre_usuario' and registro_id = '00000000-0000-0000-0000-0000000000c1'), 'auditoría';
+end $$;
+
+-- Plan lleno (4 de 4): no se puede crear ni reactivar otro usuario, aunque lo intente la llave de servicio
+do $$
+declare v_neg uuid := (select id from negocios where codigo = 'ferre-a');
+begin
+  begin
+    insert into public.usuarios (id, negocio_id, usuario, nombre, rol_id, activo)
+    values ('00000000-0000-0000-0000-0000000000c2', v_neg, 'cajero2', 'Cajero 2', (select id from roles where negocio_id = v_neg and nombre = 'Vendedor'), true);
+    raise exception 'debía respetar el límite';
+  exception when raise_exception then
+    if sqlerrm not like 'El plan Prueba 4 permite 4 usuarios activos y ya hay 4%' then raise; end if;
+  end;
+  -- Inactivo sí se puede registrar (no cuenta); activarlo no
+  insert into public.usuarios (id, negocio_id, usuario, nombre, rol_id, activo)
+  values ('00000000-0000-0000-0000-0000000000c2', v_neg, 'cajero2', 'Cajero 2', (select id from roles where negocio_id = v_neg and nombre = 'Vendedor'), false);
+  begin
+    update public.usuarios set activo = true where id = '00000000-0000-0000-0000-0000000000c2';
+    raise exception 'debía respetar el límite al activar';
+  exception when raise_exception then
+    if sqlerrm not like 'El plan Prueba 4 permite%' then raise; end if;
+  end;
+  -- Al desactivar a uno, se libera el lugar
+  update public.usuarios set activo = false where id = '00000000-0000-0000-0000-0000000000c1';
+  update public.usuarios set activo = true where id = '00000000-0000-0000-0000-0000000000c2';
+end $$;
+
+-- El administrador del negocio ve su uso, pero no puede cambiarse de plan ni ver los planes
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v_neg uuid := public.mi_negocio(); r jsonb := public.mi_plan(); v_plan uuid;
+begin
+  assert r->>'plan' = 'Prueba 4' and (r->>'max_usuarios')::int = 4 and (r->>'activos')::int = 4, 'mi_plan: ' || r::text;
+  assert not exists (select 1 from public.planes), 'el admin no ve los planes';
+  update public.negocios set plan_id = null where id = v_neg;
+  reset role;
+  assert (select plan_id from negocios where id = v_neg) is not null, 'el admin no puede quitarse el plan';
+  set role authenticated;
+  begin
+    perform public.sa_usuarios(v_neg);
+    raise exception 'debía exigir superadmin';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.sa_cambiar_usuario('00000000-0000-0000-0000-0000000000a2', 'otro');
+    raise exception 'debía exigir superadmin';
+  exception when insufficient_privilege then null; end;
+  -- No puede dejar el negocio sin administradores: quitarle el rol al único admin
+  -- (él mismo no puede; lo intentamos como servicio más abajo)
+end $$;
+reset role;
+do $$
+declare v_neg uuid := (select id from negocios where codigo = 'ferre-a');
+begin
+  begin
+    update public.usuarios set activo = false where id = '00000000-0000-0000-0000-0000000000a1';
+    raise exception 'debía proteger al único administrador';
+  exception when raise_exception then
+    if sqlerrm not like 'Es el único administrador activo%' then raise; end if;
+  end;
+  begin
+    update public.usuarios set rol_id = (select id from roles where negocio_id = v_neg and nombre = 'Vendedor') where id = '00000000-0000-0000-0000-0000000000a1';
+    raise exception 'debía proteger al único administrador (rol)';
+  exception when raise_exception then
+    if sqlerrm not like 'Es el único administrador activo%' then raise; end if;
+  end;
+  -- Dejar el negocio como estaba
+  delete from public.usuarios where id in ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000c2');
+  update public.negocios set plan_id = null where id = v_neg;
+  delete from public.planes where nombre = 'Prueba 4';
+  raise notice 'OK 36 planes: límite de usuarios activos, último administrador, cambio de nombre de usuario y funciones del superadmin';
+end $$;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

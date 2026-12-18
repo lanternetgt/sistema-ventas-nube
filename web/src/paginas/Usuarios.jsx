@@ -24,19 +24,28 @@ export default function Usuarios() {
   const [roles, setRoles] = useState([])
   const [editar, setEditar] = useState(null)
   const [rolEditar, setRolEditar] = useState(null)
+  const [plan, setPlan] = useState(null) // { plan, max_usuarios, activos } — sin plan: sin límite
   const cargar = async () => {
+    supabase.rpc('mi_plan').then(({ data }) => setPlan(data || null))
     const [u, r] = await Promise.all([
-      supabase.from('usuarios').select('*, roles(nombre), sucursales!usuarios_sucursal_id_fkey(nombre)').order('nombre'),
+      supabase.from('usuarios').select('*, roles(nombre, es_admin), sucursales!usuarios_sucursal_id_fkey(nombre)').order('nombre'),
       supabase.from('roles').select('*, rol_permisos(permiso)').order('nombre'),
     ])
     setUsuarios(u.data || [])
     setRoles(r.data || [])
   }
   useEffect(() => { cargar() }, [])
+  const lleno = Boolean(plan?.max_usuarios) && plan.activos >= plan.max_usuarios
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
-      <Tarjeta titulo="Usuarios" className="lg:col-span-2" acciones={<Boton onClick={() => setEditar({ nuevo: true, usuario: '', nombre: '', password: '', rol_id: roles.find((r) => r.nombre === 'Vendedor')?.id || '', sucursal_id: s.sucursalId, todas_sucursales: false, activo: true })}>+ Nuevo usuario</Boton>}>
+      <Tarjeta titulo="Usuarios" className="lg:col-span-2" acciones={<Boton disabled={lleno} title={lleno ? `El plan ${plan.plan} permite ${plan.max_usuarios} usuarios activos` : ''} onClick={() => setEditar({ nuevo: true, usuario: '', nombre: '', password: '', rol_id: roles.find((r) => r.nombre === 'Vendedor')?.id || '', sucursal_id: s.sucursalId, todas_sucursales: false, activo: true })}>+ Nuevo usuario</Boton>}>
+        {plan?.max_usuarios && (
+          <p className={`mb-3 rounded-lg px-3 py-2 text-sm ${lleno ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-600'}`} data-uso-plan>
+            Usuarios activos: <b>{plan.activos} de {plan.max_usuarios}</b> (plan {plan.plan}).
+            {lleno && ' Para agregar otro, desactiva a alguien o solicita un plan mayor al administrador de la plataforma.'}
+          </p>
+        )}
         <Tabla className="w-full text-sm" exportar="Usuarios">
           <thead className="bg-gray-100 text-left text-sm text-gray-600"><tr><th className="py-2">Usuario</th><th>Nombre</th><th>Rol</th><th>Sucursal</th><th>Estado</th><th /></tr></thead>
           <tbody>
@@ -106,7 +115,7 @@ function EditarUsuario({ datos, roles, onCerrar, onListo }) {
     <Modal abierto titulo={f.nuevo ? 'Nuevo usuario' : `Editar ${f.usuario}`} onCerrar={onCerrar}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
-          <Campo etiqueta="Usuario" ayuda={f.nuevo && f.usuario ? `Entrará como: ${normalizarUsuario(f.usuario)}` : 'Sin espacios ni tildes'}>
+          <Campo etiqueta="Usuario" ayuda={f.nuevo ? (f.usuario ? `Entrará como: ${normalizarUsuario(f.usuario)}` : 'Sin espacios ni tildes') : 'Solo lo cambia el administrador de la plataforma'}>
             <Input value={f.usuario} onChange={c('usuario')} disabled={!f.nuevo} autoFocus={f.nuevo} />
           </Campo>
           <Campo etiqueta="Nombre completo"><Input value={f.nombre} onChange={c('nombre')} /></Campo>
@@ -121,7 +130,13 @@ function EditarUsuario({ datos, roles, onCerrar, onListo }) {
               {s.sucursales.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
             </Select>
           </Campo>
-          <Campo etiqueta={f.nuevo ? 'Contraseña' : 'Nueva contraseña (opcional)'}><Input type="text" value={f.password} onChange={c('password')} autoComplete="off" /></Campo>
+          {!f.nuevo && datos.roles?.es_admin && f.id !== s.usuario.id ? (
+            <Campo etiqueta="Contraseña" ayuda="La de un administrador solo se restablece desde la plataforma">
+              <Input value="🔒 Protegida" disabled />
+            </Campo>
+          ) : (
+            <Campo etiqueta={f.nuevo ? 'Contraseña' : 'Nueva contraseña (opcional)'}><Input type="text" value={f.password} onChange={c('password')} autoComplete="off" /></Campo>
+          )}
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.todas_sucursales} onChange={c('todas_sucursales')} /> Puede trabajar en todas las sucursales</label>
         {!f.nuevo && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.activo} onChange={c('activo')} disabled={f.id === s.usuario.id} /> Activo</label>}
