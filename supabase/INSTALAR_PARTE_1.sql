@@ -1,8 +1,8 @@
 -- =====================================================================
---  INSTALACIÓN NUEVA — PARTE 1 de 4
+--  INSTALACIÓN NUEVA — PARTE 1 de 5
 --  Solo para un proyecto de Supabase VACÍO. Ejecuta las partes en orden
 --  (1, 2, ...) en SQL Editor → "Run". No ejecutes después los ACTUALIZAR_00xx:
---  estas partes ya los incluyen (migraciones 0001 a 0032).
+--  estas partes ya los incluyen (migraciones 0001 a 0033).
 --  Contiene: 0001_base.sql, 0002_catalogos.sql, 0003_inventario.sql
 -- =====================================================================
 

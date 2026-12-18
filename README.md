@@ -21,7 +21,7 @@ sistema-ventas-nube/
 │   │   ├── 0006_marca.sql             logo, fondo, color y eslogan por negocio (solo superadmin)
 │   │   ├── 0007_permisos_tablas.sql   acceso a tablas para la API (proyectos nuevos de Supabase)
 │   │   └── 0008_credito_consultas.sql consultas de Cuentas Crédito, Pagos Crédito y Estado de Cuenta
-│   ├── INSTALAR_PARTE_1..4.sql ← instalación NUEVA completa (0001 a 0032) en 4 partes
+│   ├── INSTALAR_PARTE_1..5.sql ← instalación NUEVA completa (0001 a 0033) en 5 partes
 │   ├── INSTALAR_TODO.sql  ← lo mismo en un solo archivo (para psql; el SQL Editor puede rechazarlo por tamaño)
 │   ├── ACTUALIZAR_00xx.sql ← solo para una base YA instalada, una por una y en orden
 │   ├── VERIFICAR_SEGURIDAD.sql ← informe de seguridad (solo lectura) para correr en el SQL Editor
@@ -37,8 +37,8 @@ sistema-ventas-nube/
 ### 1. Base de datos (una sola vez)
 1. Supabase → **SQL Editor** → **New query**.
 2. Abre `supabase/INSTALAR_PARTE_1.sql`, copia **todo**, pégalo y presiona **Run**. Debe terminar en *Success*.
-   Repite con `INSTALAR_PARTE_2.sql`, `INSTALAR_PARTE_3.sql` e `INSTALAR_PARTE_4.sql`, en ese orden (cada una en una consulta nueva).
-   - Ya incluyen todas las actualizaciones (0001 a 0032): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
+   Repite con `INSTALAR_PARTE_2.sql`, `INSTALAR_PARTE_3.sql`, `INSTALAR_PARTE_4.sql` e `INSTALAR_PARTE_5.sql`, en ese orden (cada una en una consulta nueva).
+   - Ya incluyen todas las actualizaciones (0001 a 0033): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
    - Crea tablas, reglas de seguridad, funciones y el depósito de imágenes `marcas` (Storage).
    - Ejecútalo una sola vez en el proyecto vacío. Si algo falla a la mitad, no queda nada instalado a medias.
 3. **Authentication → Sign In / Providers → Email**:
@@ -68,6 +68,7 @@ Si al crear un usuario aparece **"La función no tiene una llave secreta válida
 Nunca pongas esa llave en `web/.env` ni la subas a GitHub.
 
 ### 4. Probar en tu computadora
+Requiere Node.js 20.19 o más reciente (recomendado 22). Revisa con `node -v`.
 ```bash
 cd web
 npm install
@@ -134,13 +135,23 @@ Muévelos a mano, porque la carpeta `.github` no se puede escribir desde aquí:
 - Respaldo controlado por el superadmin y verificación en dos pasos.
 - Corte de caja y ventas sin conexión que no se duplican.
 
-GitHub corre estas mismas pruebas antes de cada publicación (`publicar.yml`).
+`supabase/tests/02_seguridad.sql` (se corre después de `01_pruebas.sql`) ataca el sistema y comprueba que resista:
+- Sin sesión: no se lee ninguna tabla ni se llama ninguna función (solo el nombre y logo del negocio).
+- Entre negocios: un negocio no ve, cambia, borra ni crea datos de otro, ni con identificadores ajenos en ninguna función.
+- Escalada: un vendedor no puede darse permisos ni hacerse administrador; el administrador no puede alterar auditoría, ventas, stock, saldos, kardex ni folios.
+- Datos manipulados: cantidades y montos negativos, en cero, "NaN", infinitos o enormes.
+- Inyección SQL en las búsquedas.
+- Contraseñas de encargado: bloqueo tras 5 intentos; pases de un solo uso, solo para quien los pidió y para esa acción.
+
+GitHub corre las dos antes de cada publicación (`publicar.yml`). Para revisar tu Supabase real,
+ejecuta `supabase/VERIFICAR_SEGURIDAD.sql` en el SQL Editor (solo lee, no cambia nada).
 
 ```bash
 createdb pos
 psql -d pos -f supabase/tests/00_simular_supabase.sql
 for f in supabase/migrations/*.sql; do psql -d pos -v ON_ERROR_STOP=1 -f $f; done
 psql -d pos -f supabase/tests/01_pruebas.sql
+psql -d pos -f supabase/tests/02_seguridad.sql
 ```
 
 ## Estado

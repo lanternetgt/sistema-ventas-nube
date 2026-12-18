@@ -5,7 +5,7 @@
 -- =====================================================================
 create or replace function pg_temp.verificar_seguridad()
 returns table (chequeo text, estado text, detalle text) language plpgsql as $$
-declare r record; n int; hay_storage boolean;
+declare r record; v text; n int; hay_storage boolean;
 begin
   -- 1) Todas las tablas del sistema con seguridad por filas (RLS) activa
   select count(*) into n from pg_tables t
@@ -22,6 +22,47 @@ begin
   return query select 'Funciones SECURITY DEFINER con search_path'::text,
     case when n = 0 then '✅' else '⚠️' end,
     case when n = 0 then 'Todas fijan search_path' else n || ' función(es) sin search_path' end;
+
+  -- 2b) Sin sesión solo se puede consultar el nombre y logo del negocio
+  select string_agg(distinct p.proname, ', ') into v from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') and p.proname <> 'negocio_publico';
+  return query select 'Sin sesión: solo nombre y logo del negocio'::text,
+    case when v is null then '✅' else '❌' end,
+    coalesce('Funciones abiertas sin sesión: ' || v || ' — ejecuta ACTUALIZAR_0033.sql', 'Ninguna otra función ni tabla abierta sin sesión');
+  select string_agg(distinct table_name, ', ') into v from information_schema.role_table_grants
+   where grantee = 'anon' and table_schema = 'public';
+  if v is not null then
+    return query select 'Tablas sin sesión'::text, '❌'::text, 'Con permisos para anon: ' || v || ' — ejecuta ACTUALIZAR_0033.sql';
+  end if;
+
+  -- 2c) Funciones internas y privilegios peligrosos
+  select string_agg(distinct p.proname, ', ') into v from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
+     and (p.proname like '\_%' or p.proname in ('auditar', 'siguiente_folio') or p.prorettype = 'trigger'::regtype);
+  return query select 'Funciones internas cerradas a la app'::text,
+    case when v is null then '✅' else '⚠️' end,
+    coalesce('Se pueden llamar: ' || v || ' — ejecuta ACTUALIZAR_0033.sql', 'Solo se llaman desde el propio sistema');
+  select count(*) into n from information_schema.role_table_grants
+   where grantee in ('anon', 'authenticated') and table_schema = 'public' and privilege_type in ('TRUNCATE', 'TRIGGER', 'REFERENCES');
+  return query select 'Sin TRUNCATE/TRIGGER/REFERENCES desde la app'::text,
+    case when n = 0 then '✅' else '⚠️' end,
+    case when n = 0 then 'Nadie puede vaciar tablas' else n || ' permiso(s) de más — ejecuta ACTUALIZAR_0033.sql' end;
+
+  -- 2d) Números válidos (sin NaN ni infinito) en todas las columnas numéricas
+  select count(*) into n from information_schema.columns c join information_schema.tables t
+      on t.table_schema = c.table_schema and t.table_name = c.table_name
+   where c.table_schema = 'public' and c.data_type = 'numeric' and t.table_type = 'BASE TABLE'
+     and not exists (select 1 from pg_constraint k where k.conrelid = format('public.%I', c.table_name)::regclass
+                     and k.conname = left(c.table_name || '_' || c.column_name, 52) || '_es_numero');
+  return query select 'Montos y cantidades siempre numéricos'::text,
+    case when n = 0 then '✅' else '❌' end,
+    case when n = 0 then 'Se rechaza "NaN" o infinito en todas las tablas' else n || ' columna(s) sin protección — ejecuta ACTUALIZAR_0033.sql' end;
+  select count(*) into n from pg_constraint k join pg_namespace s on s.oid = k.connamespace
+   where s.nspname = 'public' and k.conname like '%\_es\_numero' and not k.convalidated;
+  if n > 0 then
+    return query select 'Datos no numéricos existentes'::text, '⚠️'::text,
+      n || ' columna(s) tienen valores NaN guardados antes de la protección. Avísame y lo revisamos.';
+  end if;
 
   -- 3) Tabla auxiliar de la migración eliminada
   return query select 'Tabla temporal de migración borrada'::text,

@@ -45,6 +45,10 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -d pruebas -f supabase/tests/01_pruebas.sql 2>&1 | tee resultado.txt
           grep -q "TODAS LAS PRUEBAS PASARON" resultado.txt
+      - name: Correr las pruebas de seguridad
+        run: |
+          psql -v ON_ERROR_STOP=1 -d pruebas -f supabase/tests/02_seguridad.sql 2>&1 | tee seguridad.txt
+          grep -q "TODAS LAS PRUEBAS DE SEGURIDAD PASARON" seguridad.txt
 
   construir:
     needs: pruebas
@@ -56,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
