@@ -3,7 +3,7 @@ import { useSesion } from '../lib/sesion'
 import { rpc, supabase, convertirError } from '../lib/supabase'
 import { enlaceNegocio } from '../lib/negocio'
 import { numero } from '../lib/formato'
-import { Aviso, Boton, Campo, Input, Tarjeta } from '../componentes/ui'
+import { Aviso, Boton, Campo, Input, Modal, Tarjeta } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
 import { avisar } from '../componentes/Avisos'
 
@@ -190,48 +190,79 @@ function PlanesCuotas() {
 function Sucursales() {
   const s = useSesion()
   const [lista, setLista] = useState([])
+  const [uso, setUso] = useState({}) // id → { eliminable, uso }
   const [nombre, setNombre] = useState('')
   const [error, setError] = useState('')
+  const [ok, setOk] = useState('')
   const [plan, setPlan] = useState(null)
+  const [editar, setEditar] = useState(null)
+  const [eliminar, setEliminar] = useState(null)
   const cargar = () => {
     supabase.rpc('mi_plan').then(({ data }) => setPlan(data || null))
+    supabase.rpc('uso_sucursales').then(({ data }) => setUso(Object.fromEntries((data || []).map((x) => [x.sucursal_id, x]))))
     supabase.from('sucursales').select('*').order('created_at').then(({ data }) => setLista(data || []))
   }
   useEffect(() => { cargar() }, [])
   const activas = lista.filter((x) => x.activo).length
   const lleno = Boolean(plan?.max_sucursales) && activas >= plan.max_sucursales
-  const agregar = async () => {
-    setError('')
-    const { error } = await supabase.from('sucursales').insert({ negocio_id: s.negocio.id, nombre })
-    if (error) return setError(convertirError(error).message)
-    setNombre('')
+  const listo = (mensaje) => {
+    setOk(mensaje)
     cargar()
     s.recargar()
   }
+  const agregar = async () => {
+    setError('')
+    setOk('')
+    const { error } = await supabase.from('sucursales').insert({ negocio_id: s.negocio.id, nombre: nombre.trim() })
+    if (error) return setError(/duplicate|unique/i.test(error.message) ? 'Ya existe una sucursal con ese nombre' : convertirError(error).message)
+    setNombre('')
+    listo('Sucursal agregada. Completa su dirección y teléfono con ✏️ para que salgan en sus recibos.')
+  }
   const alternar = async (x, activo) => {
     setError('')
+    setOk('')
     const { error } = await supabase.from('sucursales').update({ activo }).eq('id', x.id)
-    if (error) setError(convertirError(error).message)
-    cargar()
-    s.recargar()
+    if (error) return setError(convertirError(error).message)
+    listo(`${x.nombre} ${activo ? 'activada' : 'inactivada'}.`)
   }
   return (
     <Tarjeta titulo="Sucursales / bodegas">
       {plan?.max_sucursales && (
         <p className={`mb-3 rounded-lg px-3 py-2 text-sm ${lleno ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-600'}`} data-uso-sucursales>
           Sucursales activas: <b>{activas} de {plan.max_sucursales}</b> (plan {plan.plan}).
-          {lleno && ' Para agregar otra, desactiva una o solicita un plan mayor al administrador de la plataforma.'}
+          {lleno && ' Para agregar otra, inactiva una o solicita un plan mayor al administrador de la plataforma.'}
         </p>
       )}
-      <ul className="mb-3 space-y-1 text-sm">
+      <ul className="mb-3 divide-y text-sm" data-lista-sucursales>
         {lista.map((x) => (
-          <li key={x.id} className="flex items-center justify-between border-b py-1">
-            <span>{x.nombre} {x.es_principal && <span className="text-xs text-gray-500">(principal)</span>}</span>
-            {!x.es_principal && (
-              <label className="flex items-center gap-1 text-xs">
-                <input type="checkbox" checked={x.activo} onChange={(e) => alternar(x, e.target.checked)} /> activa
-              </label>
-            )}
+          <li key={x.id} className={`flex flex-wrap items-center justify-between gap-2 py-2 ${x.activo ? '' : 'text-gray-400'}`} data-sucursal={x.nombre}>
+            <div className="min-w-0">
+              <div className="font-medium">
+                {x.nombre} {x.es_principal && <span className="text-xs font-normal text-gray-500">(principal)</span>}
+                {!x.activo && <span className="ml-1 rounded bg-gray-100 px-1.5 text-xs font-normal text-gray-500">inactiva</span>}
+              </div>
+              <div className="text-xs text-gray-500">
+                {[x.direccion, x.telefono && `Tel. ${x.telefono}`].filter(Boolean).join(' · ') || 'Sin dirección ni teléfono: sus recibos usan los del negocio'}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Boton variante="texto" onClick={() => { setEditar({ ...x }); setError(''); setOk('') }}>✏️ Datos</Boton>
+              {!x.es_principal && (
+                <label className="flex items-center gap-1 text-xs">
+                  <input type="checkbox" checked={x.activo} onChange={(e) => alternar(x, e.target.checked)} /> activa
+                </label>
+              )}
+              {!x.es_principal && (
+                <Boton
+                  variante="texto"
+                  disabled={!uso[x.id]?.eliminable}
+                  title={uso[x.id]?.eliminable ? 'Eliminar (nunca se ha usado)' : `No se puede eliminar: tiene ${uso[x.id]?.uso || 'registros'}. Solo se puede inactivar.`}
+                  onClick={() => { setEliminar(x); setError(''); setOk('') }}
+                >
+                  🗑️
+                </Boton>
+              )}
+            </div>
           </li>
         ))}
       </ul>
@@ -239,8 +270,79 @@ function Sucursales() {
         <Input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre de la nueva sucursal o bodega" />
         <Boton onClick={agregar} disabled={!nombre.trim() || lleno}>Agregar</Boton>
       </div>
-      <div className="mt-2"><Aviso>{error}</Aviso></div>
+      <p className="mt-2 text-xs text-gray-400">Solo se puede eliminar una sucursal que nunca se usó (sin ventas, ingresos, movimientos ni usuarios asignados). Si tiene historial, inactívala: sus registros y reportes se conservan.</p>
+      <div className="mt-2"><Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso></div>
+      <EditarSucursal datos={editar} onCerrar={() => setEditar(null)} onListo={(n) => { setEditar(null); listo(`Datos de ${n} guardados.`) }} />
+      <EliminarSucursal datos={eliminar} onCerrar={() => setEliminar(null)} onListo={(n) => { setEliminar(null); listo(`Sucursal ${n} eliminada.`) }} />
     </Tarjeta>
+  )
+}
+
+// Nombre, dirección y teléfono: salen en pantalla y en los encabezados de los documentos de esa sucursal
+function EditarSucursal({ datos, onCerrar, onListo }) {
+  const [f, setF] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => { setF(datos); setError('') }, [datos])
+  if (!datos || !f) return null
+  const c = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const guardar = async () => {
+    setError('')
+    const nombre = f.nombre.trim()
+    if (!nombre) return setError('Escribe el nombre de la sucursal')
+    const { error } = await supabase.from('sucursales')
+      .update({ nombre, direccion: f.direccion?.trim() || null, telefono: f.telefono?.trim() || null })
+      .eq('id', f.id)
+    if (error) return setError(/duplicate|unique/i.test(error.message) ? 'Ya existe una sucursal con ese nombre' : convertirError(error).message)
+    onListo(nombre)
+  }
+  return (
+    <Modal abierto titulo={`Datos de ${datos.nombre}`} onCerrar={onCerrar} ancho="max-w-lg">
+      <div className="space-y-3" data-editar-sucursal>
+        <Campo etiqueta="Nombre"><Input value={f.nombre} onChange={c('nombre')} autoFocus /></Campo>
+        <Campo etiqueta="Dirección" ayuda="Sale en los recibos, cotizaciones, envíos y abonos de esta sucursal (carta y térmica). Vacía: se usa la del negocio.">
+          <Input value={f.direccion || ''} onChange={c('direccion')} />
+        </Campo>
+        <Campo etiqueta="Teléfonos" ayuda="Vacío: se usan los del negocio.">
+          <Input value={f.telefono || ''} onChange={c('telefono')} />
+        </Campo>
+        <Aviso>{error}</Aviso>
+        <div className="flex justify-end gap-2">
+          <Boton variante="secundario" onClick={onCerrar}>Cancelar</Boton>
+          <Boton onClick={guardar}>Guardar</Boton>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function EliminarSucursal({ datos, onCerrar, onListo }) {
+  const [error, setError] = useState('')
+  const [trabajando, setTrabajando] = useState(false)
+  useEffect(() => setError(''), [datos])
+  if (!datos) return null
+  const confirmar = async () => {
+    setTrabajando(true)
+    setError('')
+    try {
+      await rpc('eliminar_sucursal', { p_sucursal: datos.id })
+      onListo(datos.nombre)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setTrabajando(false)
+    }
+  }
+  return (
+    <Modal abierto titulo={`Eliminar ${datos.nombre}`} onCerrar={onCerrar} ancho="max-w-md">
+      <div className="space-y-3">
+        <p className="text-sm text-gray-700">Esta sucursal nunca se ha usado. Se eliminará definitivamente; el cambio queda en la auditoría.</p>
+        <Aviso>{error}</Aviso>
+        <div className="flex justify-end gap-2">
+          <Boton variante="secundario" onClick={onCerrar}>Cancelar</Boton>
+          <Boton variante="peligro" onClick={confirmar} disabled={trabajando}>{trabajando ? 'Eliminando…' : '🗑️ Eliminar'}</Boton>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

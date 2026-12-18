@@ -61,6 +61,7 @@ function Panel() {
   const [planes, setPlanes] = useState([])
   const [conteo, setConteo] = useState({}) // negocio_id → { activos, total }
   const [verUsuarios, setVerUsuarios] = useState(null)
+  const [verSucursales, setVerSucursales] = useState(null)
   const cargar = () => {
     supabase.from('planes').select('*').order('max_usuarios').then(({ data }) => setPlanes(data || []))
     supabase.rpc('sa_conteo_usuarios').then(({ data }) => setConteo(Object.fromEntries((data || []).map((r) => [r.negocio_id, r]))))
@@ -168,8 +169,10 @@ function Panel() {
                         <Boton variante="texto" onClick={() => setVerUsuarios(n)} title="Ver y gestionar los usuarios de este negocio">
                           👥 <span className={max && act >= max ? 'font-semibold text-amber-700' : ''}>{act}{max ? ` de ${max}` : ''}</span> activos
                         </Boton>
-                        <div className="px-1 text-xs text-gray-500" title="Sucursales activas" data-sucursales={n.codigo}>
-                          🏪 <span className={maxS && actS >= maxS ? 'font-semibold text-amber-700' : ''}>{actS}{maxS ? ` de ${maxS}` : ''}</span> sucursal{actS === 1 ? '' : 'es'}
+                        <div>
+                          <Boton variante="texto" onClick={() => setVerSucursales(n)} title="Ver y gestionar las sucursales de este negocio" data-sucursales={n.codigo}>
+                            🏪 <span className={maxS && actS >= maxS ? 'font-semibold text-amber-700' : ''}>{actS}{maxS ? ` de ${maxS}` : ''}</span> sucursal{actS === 1 ? '' : 'es'}
+                          </Boton>
                         </div>
                       </>
                     )
@@ -202,6 +205,7 @@ function Panel() {
       </Tarjeta>
       <Planes planes={planes} negocios={negocios} onCambio={cargar} />
       <CrearAdmin negocio={nuevoAdmin} onCerrar={() => { setNuevoAdmin(null); cargar() }} />
+      <SucursalesNegocio negocio={verSucursales} plan={planes.find((p) => p.id === verSucursales?.plan_id)} onCerrar={() => { setVerSucursales(null); cargar() }} />
       <UsuariosNegocio negocio={verUsuarios} plan={planes.find((p) => p.id === verUsuarios?.plan_id)} onCerrar={() => { setVerUsuarios(null); cargar() }} />
       <EditarMarca negocio={marca} onCerrar={() => setMarca(null)} onListo={() => { setMarca(null); cargar() }} />
     </div>
@@ -500,6 +504,87 @@ function UsuariosNegocio({ negocio, plan, onCerrar }) {
               <Boton variante="secundario" onClick={() => setAccion(null)}>Cancelar</Boton>
               <Boton onClick={guardarAccion} disabled={trabajando || !accion.valor.trim()}>{trabajando ? 'Guardando…' : 'Guardar'}</Boton>
             </div>
+          </div>
+        )}
+        <div className="flex justify-end"><Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton></div>
+      </div>
+    </Modal>
+  )
+}
+
+// Sucursales de un negocio: activar, inactivar y eliminar (solo si nunca se usó)
+function SucursalesNegocio({ negocio, plan, onCerrar }) {
+  const [lista, setLista] = useState(null)
+  const [error, setError] = useState('')
+  const [ok, setOk] = useState('')
+  const [borrar, setBorrar] = useState(null)
+  const [trabajando, setTrabajando] = useState(false)
+  const cargar = () => {
+    if (!negocio) return
+    rpc('sa_sucursales', { p_negocio: negocio.id }).then(setLista).catch((e) => setError(e.message))
+  }
+  useEffect(() => { setLista(null); setError(''); setOk(''); setBorrar(null); cargar() }, [negocio?.id])
+  if (!negocio) return null
+  const activas = (lista || []).filter((x) => x.activo).length
+  const ejecutar = async (fn, mensaje) => {
+    setError('')
+    setOk('')
+    setTrabajando(true)
+    try {
+      await fn()
+      setOk(mensaje)
+      setBorrar(null)
+      cargar()
+    } catch (e) {
+      setError(convertirError(e).message)
+    } finally {
+      setTrabajando(false)
+    }
+  }
+  return (
+    <Modal abierto titulo={`Sucursales de ${negocio.nombre}`} onCerrar={onCerrar} ancho="max-w-4xl">
+      <div className="space-y-4" data-sucursales-negocio>
+        <p className="text-sm text-gray-600">
+          Activas: <b>{lista ? activas : '…'}{plan?.max_sucursales ? ` de ${plan.max_sucursales}` : ''}</b>
+          {plan ? ` (plan ${plan.nombre}${plan.max_sucursales ? '' : ', sin límite de sucursales'})` : ' (sin límite)'}.
+          Solo se elimina una sucursal que nunca se usó; si tiene historial, inactívala.
+        </p>
+        <Aviso>{error}</Aviso>
+        <Aviso tipo="ok">{ok}</Aviso>
+        <div className="overflow-x-auto rounded-xl border">
+          <Tabla className="w-full text-sm" exportar={`Sucursales ${negocio.codigo}`}>
+            <thead className="bg-gray-100 text-left text-sm text-gray-600">
+              <tr><th className="px-3 py-2">Sucursal</th><th>Dirección</th><th>Teléfonos</th><th>Estado</th><th>Uso</th><th className="text-right">Acciones</th></tr>
+            </thead>
+            <tbody>
+              {(lista || []).map((x) => (
+                <tr key={x.id} className={`border-t ${x.activo ? '' : 'text-gray-400'}`}>
+                  <td className="px-3 py-1.5 font-medium">{x.nombre}{x.es_principal && <span className="text-xs font-normal text-gray-500"> (principal)</span>}</td>
+                  <td>{x.direccion || '—'}</td>
+                  <td>{x.telefono || '—'}</td>
+                  <td>{x.activo ? 'Activa' : 'Inactiva'}</td>
+                  <td className="max-w-xs text-xs text-gray-500">{x.es_principal ? '—' : x.uso || 'Sin uso'}</td>
+                  <td className="whitespace-nowrap text-right">
+                    {!x.es_principal && (
+                      <Boton variante="texto" disabled={trabajando} onClick={() => ejecutar(() => rpc('sa_activar_sucursal', { p_sucursal: x.id, p_activo: !x.activo }), `${x.nombre} ${x.activo ? 'inactivada' : 'activada'}.`)}>
+                        {x.activo ? 'Inactivar' : 'Activar'}
+                      </Boton>
+                    )}
+                    {x.eliminable && <Boton variante="texto" disabled={trabajando} onClick={() => setBorrar(x)}>🗑️ Eliminar</Boton>}
+                  </td>
+                </tr>
+              ))}
+              {!lista && !error && <tr><td colSpan={6} className="py-6 text-center text-gray-500">Cargando…</td></tr>}
+            </tbody>
+          </Tabla>
+        </div>
+        {borrar && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800" data-confirmar-eliminar>
+            <span>¿Eliminar definitivamente <b>{borrar.nombre}</b>? Nunca se ha usado; queda registrado en la auditoría del negocio.</span>
+            <span className="flex gap-2">
+              <Boton variante="secundario" onClick={() => setBorrar(null)}>Cancelar</Boton>
+              <Boton variante="peligro" disabled={trabajando} onClick={() => ejecutar(() => rpc('eliminar_sucursal', { p_sucursal: borrar.id }), `Sucursal ${borrar.nombre} eliminada.`)}>🗑️ Eliminar</Boton>
+            </span>
           </div>
         )}
         <div className="flex justify-end"><Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton></div>

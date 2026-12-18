@@ -80,7 +80,11 @@ export function ProveedorSesion({ children }) {
 
   const valor = useMemo(() => {
     const permisos = new Set(datos?.permisos || [])
-    const negocio = datos?.negocio || null
+    // El negocio lleva los datos de sus sucursales para los encabezados de recibos,
+    // cotizaciones, envíos y abonos (cada documento usa la de su sucursal).
+    const negocio = datos?.negocio
+      ? { ...datos.negocio, sucursales_datos: datos.sucursales_negocio || datos.sucursales || [], sucursal_actual: sucursalId }
+      : null
     return {
       cargando: authSesion === undefined || listoPara !== (authSesion?.user?.id ?? 'anon'),
       autenticado: Boolean(authSesion),

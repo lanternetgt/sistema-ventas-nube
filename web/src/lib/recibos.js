@@ -240,11 +240,27 @@ const NOTAS_COTIZACION = [
   'Entrega sujeta a disponibilidad de stock al momento de la confirmación.',
 ]
 
-function config(negocio) {
+// Sucursal del documento (o la elegida en pantalla). Su dirección y teléfono
+// reemplazan los del negocio; si la sucursal no los tiene, se usan los del negocio.
+export function sucursalDe(negocio, doc) {
+  const lista = negocio?.sucursales_datos || []
+  return lista.find((x) => x.id === (doc?.sucursal_id || negocio?.sucursal_actual)) || null
+}
+
+function config(negocio, doc) {
   const r = negocio?.recibo || {}
+  const suc = sucursalDe(negocio, doc)
+  const varias = (negocio?.sucursales_datos || []).length > 1
+  const direccion = suc?.direccion || negocio?.direccion
+  const telefono = suc?.telefono || negocio?.telefono
   return {
     nombre: (negocio?.nombre_comercial || negocio?.nombre || '').toUpperCase(),
-    lineas: [negocio?.direccion, ...(r.lineas_extra || []), negocio?.telefono ? `Teléfonos: ${negocio.telefono}` : null].filter(Boolean),
+    lineas: [
+      varias && suc ? `Sucursal ${suc.nombre}` : null,
+      direccion,
+      ...(r.lineas_extra || []),
+      telefono ? `Teléfonos: ${telefono}` : null,
+    ].filter(Boolean),
     tituloVenta: r.titulo_venta || 'Recibo de Venta - Nota de Envío',
     notasVenta: r.notas_venta?.length ? r.notas_venta : NOTAS_VENTA,
     notasCotizacion: r.notas_cotizacion?.length ? r.notas_cotizacion : NOTAS_COTIZACION,
@@ -295,7 +311,7 @@ export function imprimir(doc, negocio, formato = 'normal') {
 }
 
 export function htmlNormal(doc, negocio) {
-  const c = config(negocio)
+  const c = config(negocio, doc)
   const m = c.moneda
   const esCot = doc.tipo === 'cotizacion'
   const esAbono = doc.tipo === 'abono'
@@ -366,7 +382,7 @@ export function htmlNormal(doc, negocio) {
 }
 
 export function htmlTermica(doc, negocio) {
-  const c = config(negocio)
+  const c = config(negocio, doc)
   const m = c.moneda
   const esCot = doc.tipo === 'cotizacion'
   const esAbono = doc.tipo === 'abono'
@@ -439,6 +455,7 @@ export function htmlTermica(doc, negocio) {
 export function documentoAbono(abono, cliente, saldoAnterior, saldoNuevo, vendedor, moneda = 'Q') {
   return {
     tipo: 'abono',
+    sucursal_id: abono.sucursal_id || null,
     titulo: 'RECIBO DE PAGO - ABONO A CRÉDITO',
     etiqueta: 'Pago:',
     folio: abono.folio,
@@ -490,6 +507,7 @@ export function imprimirEstadoCuenta(ec, movimientos, negocio) {
 export function documentoEnvio(e, moneda = 'Q') {
   return {
     tipo: 'envio',
+    sucursal_id: e.sucursal_id || null,
     titulo: 'NOTA DE ENVÍO',
     etiqueta: 'Envío:',
     folio: e.folio,

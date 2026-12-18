@@ -1254,4 +1254,90 @@ do $$ begin
 end $$;
 reset role;
 
+-- -------------------------------------------------- 38. gestión de sucursales
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+do $$
+declare v_neg uuid := public.mi_negocio(); v_nueva uuid; v_usada uuid; v_ppal uuid; r jsonb;
+begin
+  select id into v_ppal from public.sucursales where negocio_id = v_neg and es_principal;
+  -- La sesión trae los datos de las sucursales
+  update public.sucursales set direccion = '5a calle 1-23', telefono = '5555-0000' where id = v_ppal;
+  r := public.mi_sesion();
+  assert r->'sucursales_negocio'->0->>'direccion' = '5a calle 1-23', 'sesión con dirección: ' || (r->'sucursales_negocio')::text;
+  -- La principal no se inactiva ni se elimina
+  begin
+    update public.sucursales set activo = false where id = v_ppal;
+    raise exception 'debía proteger la principal';
+  exception when raise_exception then
+    if sqlerrm not like 'La sucursal principal no se puede inactivar%' then raise; end if;
+  end;
+  begin
+    perform public.eliminar_sucursal(v_ppal);
+    raise exception 'debía proteger la principal (eliminar)';
+  exception when raise_exception then
+    if sqlerrm not like 'La sucursal principal no se puede eliminar%' then raise; end if;
+  end;
+  -- Una sucursal nueva sin uso se elimina
+  insert into public.sucursales (negocio_id, nombre, direccion) values (v_neg, 'Creada por error', 'x') returning id into v_nueva;
+  assert (select eliminable from public.uso_sucursales() where sucursal_id = v_nueva), 'eliminable';
+  r := public.eliminar_sucursal(v_nueva);
+  assert not exists (select 1 from public.sucursales where id = v_nueva), 'eliminada';
+  -- Una sucursal con historial no se elimina y dice qué tiene
+  insert into public.sucursales (negocio_id, nombre) values (v_neg, 'Con historial') returning id into v_usada;
+  perform public.ajustar_stock(v_usada, (select id from public.productos where negocio_id = v_neg and activo limit 1), 2, 'conteo inicial');
+  begin
+    perform public.eliminar_sucursal(v_usada);
+    raise exception 'debía impedir eliminar con historial';
+  exception when raise_exception then
+    if sqlerrm not like 'No se puede eliminar "Con historial": tiene 1 movimiento(s) de inventario, 1 producto(s) con existencia. Solo se puede inactivar.' then raise; end if;
+  end;
+  update public.sucursales set activo = false where id = v_usada;
+  raise notice 'OK 38a sucursales: datos en la sesión, principal protegida, eliminar solo sin historial';
+end $$;
+reset role;
+do $$ begin
+  assert exists (select 1 from public.auditoria where accion = 'eliminar_sucursal'), 'auditoría eliminar';
+end $$;
+-- Otro negocio y el vendedor no pueden eliminar; el superadmin ve e inactiva
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$
+declare v uuid := (select id from public.sucursales where not es_principal limit 1);
+begin
+  begin
+    perform public.eliminar_sucursal(coalesce(v, gen_random_uuid()));
+    raise exception 'debía exigir permiso';
+  exception when insufficient_privilege or raise_exception then
+    if sqlerrm = 'debía exigir permiso' then raise; end if;
+  end;
+end $$;
+reset role;
+insert into public.sucursales (negocio_id, nombre) select id, 'Temporal SA' from negocios where codigo = 'ferre-a';
+select pg_temp.como('00000000-0000-0000-0000-0000000000b1');
+set role authenticated;
+do $$ begin
+  begin
+    perform public.eliminar_sucursal((select id from public.sucursales where nombre = 'Temporal SA'));
+    raise exception 'otro negocio no debía poder';
+  exception when raise_exception then
+    if sqlerrm not like 'Sucursal no encontrada%' then raise; end if;
+  end;
+end $$;
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000ff');
+set role authenticated;
+do $$
+declare v_neg uuid := (select id from negocios where codigo = 'ferre-a'); v uuid;
+begin
+  select id into v from public.sa_sucursales(v_neg) where nombre = 'Temporal SA';
+  assert v is not null and (select eliminable from public.sa_sucursales(v_neg) where id = v), 'sa_sucursales';
+  perform public.sa_activar_sucursal(v, false);
+  perform public.sa_activar_sucursal(v, true);
+  perform public.eliminar_sucursal(v);
+  assert not exists (select 1 from public.sa_sucursales(v_neg) where id = v), 'superadmin elimina';
+  raise notice 'OK 38b sucursales: permisos, otro negocio, superadmin activa/inactiva/elimina';
+end $$;
+reset role;
+
 select 'TODAS LAS PRUEBAS PASARON' as resultado;
