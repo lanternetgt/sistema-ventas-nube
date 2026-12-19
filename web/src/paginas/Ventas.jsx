@@ -675,7 +675,7 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
       fin.setDate(fin.getDate() + 1)
       let q = supabase
         .from(esCot ? 'cotizaciones' : 'ventas')
-        .select(`id, folio, fecha, total, estado, tipo_pago, notas, clientes(nombre, nit), ${esCot ? 'cotizacion_detalle(count), ventas(id, folio, estado)' : 'venta_detalle(count)'}`, { count: 'exact' })
+        .select(`id, folio, fecha, total, estado, tipo_pago, notas, clientes(nombre, nit), ${esCot ? 'cotizacion_detalle(count), ventas(id, folio, estado)' : 'venta_detalle(count), devoluciones(monto)'}`, { count: 'exact' })
         .gte('fecha', new Date(`${f.inicio}T00:00:00`).toISOString())
         .lt('fecha', fin.toISOString())
         .order('fecha', { ascending: false })
@@ -849,7 +849,19 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
                   <td className={claseTd}>{fechaHora(x.fecha)}</td>
                   <td className={claseTd}>{etiquetaTipo[x.tipo_pago]}</td>
                   <td className={claseTd}>{items}</td>
-                  <td className={`${claseTd} font-medium ${anulada ? '' : 'text-green-600'}`}>{dinero(x.total, s.moneda)}</td>
+                  <td className={`${claseTd} font-medium ${anulada ? '' : 'text-green-600'}`}>
+                    {(() => {
+                      // Lo devuelto ya no cuenta: total neto, con el original tachado debajo
+                      const devuelto = (x.devoluciones || []).reduce((a, d) => a + Number(d.monto), 0)
+                      if (!devuelto) return dinero(x.total, s.moneda)
+                      return (
+                        <span title={`Venta original ${dinero(x.total, s.moneda)} − devuelto ${dinero(devuelto, s.moneda)}`} data-total-neto>
+                          {dinero(redondear(Number(x.total) - devuelto), s.moneda)}
+                          <span className="block text-xs font-normal text-gray-400 line-through">{dinero(x.total, s.moneda)}</span>
+                        </span>
+                      )
+                    })()}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-2 text-sm" onClick={(e) => e.stopPropagation()}>
                     <button className="mr-2 rounded bg-gray-100 px-2 py-1 text-gray-700 hover:bg-gray-200" onClick={() => setDetalle(x.id)} title="Ver detalle">
                       ▼ Ver
@@ -990,7 +1002,10 @@ function DetalleDocumento({ id, esCot, onCerrar, autorizacion, onReimprimir, onE
   if (!id) return null
   const tipo = doc ? TIPO_PAGO[doc.tipo_pago] || TIPO_PAGO.CONTADO : null
   const anulada = doc?.estado === 'ANULADA'
-  const totalCant = doc ? doc.items.reduce((a, x) => a + x.cantidad, 0) : 0
+  // Lo devuelto ya no cuenta: unidades y montos netos (la venta conserva su total original)
+  const totalCant = doc ? doc.items.reduce((a, x) => a + Number(x.cantidad) - Number(x.cantidad_devuelta || 0), 0) : 0
+  const devuelto = doc ? redondear(doc.items.reduce((a, x) => a + Number(x.cantidad_devuelta || 0) * Number(x.precio_final), 0)) : 0
+  const totalNeto = doc ? redondear(Number(doc.total) - devuelto) : 0
   const fila = doc ? { id: doc.id, folio: doc.folio, tipo_pago: doc.tipo_pago } : null
 
   const confirmarDevolucion = async () => {
@@ -1084,7 +1099,14 @@ function DetalleDocumento({ id, esCot, onCerrar, autorizacion, onReimprimir, onE
                           <div className="text-xs text-gray-400 line-through">{dinero(it.precio_lista, m)}</div>
                         )}
                       </td>
-                      <td className="px-4 py-2 text-sm font-medium text-green-600">{dinero(it.subtotal, m)}</td>
+                      <td className="px-4 py-2 text-sm font-medium text-green-600">
+                        {it.cantidad_devuelta > 0 ? (
+                          <>
+                            {restante > 0 ? dinero(restante * it.precio_final, m) : <span className="text-gray-400">{dinero(0, m)}</span>}
+                            <div className="text-xs font-normal text-gray-400 line-through">{dinero(it.subtotal, m)}</div>
+                          </>
+                        ) : dinero(it.subtotal, m)}
+                      </td>
                       {!esCot && !anulada && (
                         <td className="px-4 py-2 text-sm">
                           {restante > 0 && (
@@ -1106,8 +1128,15 @@ function DetalleDocumento({ id, esCot, onCerrar, autorizacion, onReimprimir, onE
                 <tr>
                   <td colSpan={3} className="px-4 py-2 text-right text-gray-600">{doc.items.length} producto(s) · {fmtCant(totalCant)} unidades</td>
                   <td colSpan={2} className="px-4 py-2 text-right font-semibold">Total:</td>
-                  <td className="px-4 py-2 font-bold text-green-700" colSpan={!esCot && !anulada ? 2 : 1}>{dinero(doc.total, m)}</td>
+                  <td className="px-4 py-2 font-bold text-green-700" colSpan={!esCot && !anulada ? 2 : 1} data-total-neto>{dinero(totalNeto, m)}</td>
                 </tr>
+                {devuelto > 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-1 text-right text-xs text-gray-500" data-devuelto>
+                      Venta original {dinero(doc.total, m)} − devuelto {dinero(devuelto, m)}
+                    </td>
+                  </tr>
+                )}
                 {Number(doc.recargo) > 0 && (
                   <tr>
                     <td colSpan={7} className="px-4 py-1 text-right text-xs text-gray-500">Incluye recargo por {doc.cuotas} cuotas: {dinero(doc.recargo, m)}</td>
