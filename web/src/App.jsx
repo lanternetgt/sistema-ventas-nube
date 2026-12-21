@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ProveedorSesion, useSesion } from './lib/sesion'
 import { ProveedorCatalogo } from './lib/catalogo'
@@ -7,6 +7,7 @@ import Inactividad from './componentes/Inactividad'
 import { VerificarMfa } from './componentes/Mfa'
 import Avisos from './componentes/Avisos'
 import { Aviso, Boton, Cargando } from './componentes/ui'
+import { ErrorDePantalla, lazyConRecarga } from './lib/versionNueva'
 import Login from './paginas/Login'
 import Inicio from './paginas/Inicio'
 import Ventas from './paginas/Ventas'
@@ -23,8 +24,8 @@ import Clientes from './paginas/Clientes'
 import { CrearEnvio, GestionEnvios } from './paginas/Envios'
 
 // El resumen usa chart.js: se descarga solo al abrir esa pantalla
-const Reportes = lazy(() => import('./paginas/Reportes'))
-const Estadisticas = lazy(() => import('./paginas/Estadisticas'))
+const Reportes = lazyConRecarga(() => import('./paginas/Reportes'))
+const Estadisticas = lazyConRecarga(() => import('./paginas/Estadisticas'))
 
 function Protegida({ permiso, modulo, children }) {
   const s = useSesion()
@@ -64,8 +65,8 @@ function Rutas() {
           <Route path="gastos" element={<Protegida permiso="gastos.ver" modulo="gastos"><Gastos /></Protegida>} />
           <Route path="clientes" element={<Protegida permiso="clientes.ver"><Clientes /></Protegida>} />
           <Route path="caja" element={<Protegida permiso="caja.corte"><Caja /></Protegida>} />
-          <Route path="reportes" element={<Protegida permiso="reportes.ver"><Suspense fallback={<Cargando />}><Reportes /></Suspense></Protegida>} />
-          <Route path="estadisticas" element={<Protegida permiso="reportes.ver"><Suspense fallback={<Cargando />}><Estadisticas /></Suspense></Protegida>} />
+          <Route path="reportes" element={<Protegida permiso="reportes.ver"><ErrorDePantalla><Suspense fallback={<Cargando />}><Reportes /></Suspense></ErrorDePantalla></Protegida>} />
+          <Route path="estadisticas" element={<Protegida permiso="reportes.ver"><ErrorDePantalla><Suspense fallback={<Cargando />}><Estadisticas /></Suspense></ErrorDePantalla></Protegida>} />
           <Route path="usuarios" element={<Protegida permiso="usuarios.gestionar"><Usuarios /></Protegida>} />
           <Route path="configuracion" element={<Protegida permiso="config.editar"><Configuracion /></Protegida>} />
           <Route path="*" element={<Navigate to="/" replace />} />
