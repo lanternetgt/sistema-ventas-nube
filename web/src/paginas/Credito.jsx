@@ -5,13 +5,13 @@ import { useCatalogo } from '../lib/catalogo'
 import { rpc } from '../lib/supabase'
 import { buscar } from '../lib/busqueda'
 import { dinero, fecha, fechaHora, numero } from '../lib/formato'
-import { documentoAbono, imprimir, imprimirEstadoCuenta } from '../lib/recibos'
+import { documentoAbono, imprimirEstadoCuenta } from '../lib/recibos'
 import { cargarDocumento } from '../lib/documentos'
 import { SelectorFormato } from './Ventas'
 import Autocompletar, { Resaltar } from '../componentes/Autocompletar'
+import ModalRecibo from '../componentes/ModalRecibo'
 import { Aviso, Boton, Campo, Cargando, Input, Modal, Select, Seccion, Tarjeta, claseTd, claseTh } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
-import { avisar } from '../componentes/Avisos'
 
 // ---------------------------------------------------------------------------
 // Utilidades comunes
@@ -322,6 +322,7 @@ export function PagosCredito() {
   const [q, setQ] = useState('')
   const [recientes, setRecientes] = useState([])
   const [formato, setFormato] = useState(localStorage.getItem('formato_recibo') || 'normal')
+  const [recibo, setRecibo] = useState(null) // reimpresión: se decide en el modal
   const [anular, setAnular] = useState(null)
   const clienteId = params.get('cliente')
   const seleccion = (cuentas || []).find((c) => c.cliente_id === clienteId)
@@ -333,7 +334,7 @@ export function PagosCredito() {
   const reimprimir = async (a) => {
     const ec = await rpc('estado_cuenta', { p_cliente: a.cliente_id, p_desde: null })
     const ab = ec.abonos.find((x) => x.id === a.id)
-    imprimir(documentoAbono(ab, ec.cliente, null, null, ab.recibido_por, s.moneda), s.negocio, formato)
+    setRecibo(documentoAbono(ab, ec.cliente, null, null, ab.recibido_por, s.moneda))
   }
 
   const filas = useMemo(() => filtrar(cuentas || [], q), [cuentas, q])
@@ -366,6 +367,7 @@ export function PagosCredito() {
           <RegistrarPago
             cuenta={seleccion}
             formato={formato}
+            setFormato={setFormato}
             onVolver={() => setParams({})}
             onListo={() => { cargar(); cargarRecientes() }}
           />
@@ -407,12 +409,14 @@ export function PagosCredito() {
         </p>
       </Tarjeta>
       <AnularAbono abono={anular} onCerrar={() => setAnular(null)} onListo={() => { setAnular(null); cargar(); cargarRecientes() }} />
+      <ModalRecibo doc={recibo} onCerrar={() => setRecibo(null)} formato={formato} setFormato={setFormato} />
     </div>
   )
 }
 
-function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
+function RegistrarPago({ cuenta, formato, setFormato, onVolver, onListo }) {
   const s = useSesion()
+  const [recibo, setRecibo] = useState(null) // { doc, aviso }: se decide en el modal si imprimir
   const [ec, setEc] = useState(null)
   const [modo, setModo] = useState('general')
   const [marcadas, setMarcadas] = useState([])
@@ -450,8 +454,8 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
         { folio: r.folio, fecha: new Date().toISOString(), monto: m, metodo_pago: metodo, referencia, notas, aplicado: r.aplicado },
         ec.cliente, saldo, r.saldo_nuevo, s.usuario?.nombre, s.moneda,
       )
-      imprimir(doc, s.negocio, formato)
-      avisar(`Pago ${r.folio} registrado por ${dinero(m, s.moneda)}. Saldo nuevo: ${dinero(r.saldo_nuevo, s.moneda)}.`, 'ok', 6)
+      // Como en ventas: el recibo se muestra en un modal y ahí se decide si imprimirlo
+      setRecibo({ doc, aviso: `✅ Pago ${r.folio} registrado por ${dinero(m, s.moneda)}. Saldo nuevo: ${dinero(r.saldo_nuevo, s.moneda)}` })
       setMonto(''); setReferencia(''); setNotas(''); setMarcadas([])
       cargarEc()
       onListo()
@@ -541,11 +545,12 @@ function RegistrarPago({ cuenta, formato, onVolver, onListo }) {
               disabled={guardando || !saldo || !s.puede('credito.abonar')}
               className={`w-full rounded-lg py-3 font-medium transition-all ${guardando || !saldo ? 'cursor-not-allowed bg-gray-400 text-gray-200' : 'bg-gradient-to-r from-green-500 to-emerald-600 text-white hover:from-green-600 hover:to-emerald-700 hover:shadow-lg'}`}
             >
-              {guardando ? '⏳ Procesando...' : `💰 Registrar Pago${numero(monto) > 0 ? ` (${dinero(numero(monto), s.moneda)})` : ''} e imprimir recibo`}
+              {guardando ? '⏳ Procesando...' : `💰 Registrar Pago${numero(monto) > 0 ? ` (${dinero(numero(monto), s.moneda)})` : ''}`}
             </button>
           </div>
         </div>
       </div>
+      <ModalRecibo doc={recibo?.doc} onCerrar={() => setRecibo(null)} formato={formato} setFormato={setFormato} aviso={recibo?.aviso} />
     </div>
   )
 }
@@ -600,6 +605,7 @@ export function EstadoCuenta() {
   const [q, setQ] = useState('')
   const [ec, setEc] = useState(null)
   const [formato, setFormato] = useState(localStorage.getItem('formato_recibo') || 'normal')
+  const [recibo, setRecibo] = useState(null) // reimpresión: se decide en el modal
   const clienteId = params.get('cliente')
   const [abiertas, setAbiertas] = useState({}) // venta → 'cargando' | documento
   const verProductos = async (id) => {
@@ -699,7 +705,7 @@ export function EstadoCuenta() {
                       <td className={`${claseTd} text-green-600`}>{dinero(v.abonado, s.moneda)}</td>
                       <td className={`${claseTd} font-medium text-red-600`}>{dinero(v.saldo_pendiente, s.moneda)}</td>
                       <td className={claseTd}><span className={`rounded px-2 py-0.5 text-xs font-semibold ${est[1]}`}>{est[0]}</span></td>
-                      <td className="px-4 py-2"><button className="rounded bg-blue-500 px-2 py-1 text-white hover:bg-blue-600" title="Recibo de la venta" onClick={async () => imprimir(await cargarDocumento('venta', v.id, cat.productoPorId), s.negocio, formato)}>🧾</button></td>
+                      <td className="px-4 py-2"><button className="rounded bg-blue-500 px-2 py-1 text-white hover:bg-blue-600" title="Recibo de la venta" onClick={async () => setRecibo(await cargarDocumento('venta', v.id, cat.productoPorId))}>🧾</button></td>
                     </tr>
                     {abierta && (
                       <tr className="border-b bg-gray-50">
@@ -749,7 +755,7 @@ export function EstadoCuenta() {
                     <td className={claseTd}>{a.metodo_pago}{a.referencia ? ` · ${a.referencia}` : ''}</td>
                     <td className={claseTd}>{a.aplicado.map((x) => `${x.venta} (${dinero(x.monto, s.moneda)})`).join(', ')}</td>
                     <td className={claseTd}>{a.recibido_por}</td>
-                    <td className="px-4 py-2"><button className="rounded bg-blue-500 px-2 py-1 text-white hover:bg-blue-600" title="Reimprimir recibo" onClick={() => imprimir(documentoAbono(a, ec.cliente, null, null, a.recibido_por, s.moneda), s.negocio, formato)}>🧾</button></td>
+                    <td className="px-4 py-2"><button className="rounded bg-blue-500 px-2 py-1 text-white hover:bg-blue-600" title="Reimprimir recibo" onClick={() => setRecibo(documentoAbono(a, ec.cliente, null, null, a.recibido_por, s.moneda))}>🧾</button></td>
                   </tr>
                 ))}
                 {!ec.abonos.length && <tr><td colSpan={7} className="py-6 text-center text-gray-500">Sin pagos registrados.</td></tr>}
@@ -757,6 +763,7 @@ export function EstadoCuenta() {
             </Tabla>
           </div>
         </Seccion>
+        <ModalRecibo doc={recibo} onCerrar={() => setRecibo(null)} formato={formato} setFormato={setFormato} />
       </Tarjeta>
     )
   }

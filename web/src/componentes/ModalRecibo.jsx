@@ -68,8 +68,9 @@ export default function ModalRecibo({ doc, onCerrar, formato, setFormato, textoC
 
   if (!doc) return null
   const esCot = doc.tipo === 'cotizacion'
-  const titulo = esCot ? 'Cotización' : 'Recibo de Venta - Nota de Envío'
-  const nombrePdf = `${esCot ? 'Cotizacion' : 'Recibo'}-${doc.folio}${termica ? '-80mm' : ''}.pdf`
+  const esAbono = doc.tipo === 'abono'
+  const titulo = esCot ? 'Cotización' : esAbono ? 'Recibo de Pago - Abono a Crédito' : 'Recibo de Venta - Nota de Envío'
+  const nombrePdf = `${esCot ? 'Cotizacion' : esAbono ? 'Recibo-Pago' : 'Recibo'}-${doc.folio}${termica ? '-80mm' : ''}.pdf`
 
   const bajarPdf = async () => {
     setPdf('Generando PDF…')
@@ -106,6 +107,8 @@ export default function ModalRecibo({ doc, onCerrar, formato, setFormato, textoC
         </div>
 
         <div className="flex-grow overflow-y-auto p-4 sm:p-6">
+          {!esAbono && (
+            <>
           <Campo etiqueta="Dirección (opcional)" className="mb-4">
             <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="Ingrese la dirección del cliente" />
           </Campo>
@@ -118,6 +121,8 @@ export default function ModalRecibo({ doc, onCerrar, formato, setFormato, textoC
             </Campo>
           </div>
           <p className="mb-2 text-xs text-gray-500">Estos datos solo cambian lo que se imprime; no modifican al cliente.</p>
+            </>
+          )}
 
           <div ref={caja} className="rounded-lg border bg-gray-100 p-2">
             <div style={{ width: anchoPx * escala, height: alto * escala, margin: '0 auto', overflow: 'hidden' }}>
