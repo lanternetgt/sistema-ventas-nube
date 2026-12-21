@@ -4,6 +4,7 @@ import { rpc } from '../lib/supabase'
 import { dinero, escaparHtml as h, fechaHora, numero, redondear } from '../lib/formato'
 import { Aviso, Boton, Campo, Cargando, Input, Modal, Tarjeta, claseTd, claseTh } from '../componentes/ui'
 import Tabla from '../componentes/Tabla'
+import { scriptAltoTermica } from '../lib/recibos'
 
 // Corte de caja: efectivo esperado (calculado por el servidor) contra el efectivo contado.
 // Billetes y monedas de Guatemala para el contador opcional.
@@ -275,7 +276,7 @@ function imprimirCorte(c, s, m) {
   const r = (t, v, b = false) => `<tr${b ? ' style="font-weight:bold;border-top:1px dashed #000"' : ''}><td>${h(t)}</td><td style="text-align:right">${dinero(v, m)}</td></tr>`
   const otros = Object.entries(c.otros_metodos || {}).map(([k, v]) => r(k, v)).join('')
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Corte ${h(c.folio)}</title>
-  <style>@page{size:80mm auto;margin:3mm} body{font-family:Arial,sans-serif;font-size:11px;width:74mm;margin:0 auto}
+  <style>body{font-family:Arial,sans-serif;font-size:11px;width:74mm;margin:0 auto}
   h1{font-size:14px;text-align:center;margin:0} p{margin:2px 0;text-align:center} table{width:100%;border-collapse:collapse} td{padding:2px 0}
   .t{font-weight:bold;text-align:center;margin:6px 0;border-top:1px solid #000;border-bottom:1px solid #000;padding:3px 0}</style></head><body>
   <h1>${h(nombre)}</h1><p>${h(c.sucursal || s.sucursal?.nombre || '')}</p><div class="t">CORTE DE CAJA ${h(c.folio)}</div>
@@ -287,7 +288,7 @@ function imprimirCorte(c, s, m) {
   ${otros ? `<div class="t">OTRAS FORMAS DE PAGO</div><table>${otros}</table>` : ''}
   ${c.notas ? `<p style="text-align:left">Notas: ${h(c.notas)}</p>` : ''}
   <p style="margin-top:28px">_______________________<br>Firma</p>
-  <script>setTimeout(function(){window.print()},400)</script></body></html>`
+  ${scriptAltoTermica({ margenMm: 3 })}</body></html>`
   const win = window.open('', '_blank')
   if (!win) return alert('El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes para este sitio.')
   win.document.write(html)

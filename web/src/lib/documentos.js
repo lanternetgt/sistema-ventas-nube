@@ -19,6 +19,8 @@ export async function cargarDocumento(tipo, id, productoPorId = new Map()) {
     folio: data.folio,
     fecha: data.fecha,
     estado: data.estado,
+    // Para marcar el documento impreso como anulado
+    anulacion: data.estado === 'ANULADA' ? { estado: 'ANULADA', motivo: data.motivo_anulacion || null, fecha: data.anulada_en || null } : null,
     cliente: data.clientes ? { id: data.cliente_id, ...data.clientes } : null,
     cliente_id: data.cliente_id,
     plan_cuotas_id: data.plan_cuotas_id,

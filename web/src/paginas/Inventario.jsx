@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSesion } from '../lib/sesion'
 import { useCatalogo } from '../lib/catalogo'
 import { rpc } from '../lib/supabase'
@@ -49,7 +49,7 @@ export default function Inventario() {
   const [config, setConfig] = useState(false)
   const [costos, setCostos] = useState({})
   const [errorCostos, setErrorCostos] = useState('')
-  const [abiertos, setAbiertos] = useState(() => new Set())
+  const [abierto, setAbierto] = useState(null) // id del producto que se ve en el modal
   const [limite, setLimite] = useState(POR_PAGINA)
   const [ordenado, setOrdenado] = useState(false) // con orden por columna se muestran todos, para ordenar la lista completa
   const [kardex, setKardex] = useState(null)
@@ -95,13 +95,15 @@ export default function Inventario() {
 
   const totalInversion = filas.reduce((a, p) => a + p.inversion, 0)
   const nBajo = filas.filter((p) => p.bajo).length
-  const alternar = (id) =>
-    setAbiertos((a) => {
-      const n = new Set(a)
-      n.has(id) ? n.delete(id) : n.add(id)
-      return n
-    })
-  const columnas = 9 + (verCostos ? 1 : 0)
+  const visibles = ordenado ? filas : filas.slice(0, limite)
+  const posAbierto = abierto ? filas.findIndex((p) => p.id === abierto) : -1
+  // ← → recorre la lista filtrada (en el orden en que se muestra)
+  const mover = (d) => {
+    const n = posAbierto + d
+    if (n < 0 || n >= filas.length) return
+    if (n >= limite) setLimite(n + 1)
+    setAbierto(filas[n].id)
+  }
 
   return (
     <div className="space-y-6">
@@ -157,18 +159,22 @@ export default function Inventario() {
                   <th className="px-4 py-3 text-left">P. Venta</th>
                   <th className="px-4 py-3 text-left">Estado</th>
                   <th className="px-4 py-3 text-left">Acciones</th>
-                  <th className="px-4 py-3 text-left">Detalle</th>
                 </tr>
               </thead>
               <tbody>
-                {(ordenado ? filas : filas.slice(0, limite)).map((p) => (
-                  <Fragment key={p.id}>
-                    <tr className={`border-b transition hover:bg-gray-50 ${p.bajo ? 'border-l-4 border-l-red-400 bg-red-100/70 hover:!bg-red-100' : ''}`}>
+                {visibles.map((p) => (
+                    <tr
+                      key={p.id}
+                      onClick={() => setAbierto(p.id)}
+                      title="Ver detalle del producto"
+                      className={`cursor-pointer border-b transition hover:bg-blue-50 ${p.bajo ? 'border-l-4 border-l-red-400 bg-red-100/70 hover:!bg-red-100' : ''}`}
+                      data-producto={p.codigo}
+                    >
                       <td className="px-4 py-3 font-medium">{p.codigo}</td>
                       <td className="px-4 py-3 font-medium">{p.nombre}</td>
                       <td className="px-4 py-3">{p.marca || 'N/A'}</td>
                       <td className={`px-4 py-3 font-semibold ${p.stock < 0 ? 'text-red-600' : 'text-blue-600'}`}>{fmtCant(p.stock)}</td>
-                      <td className="px-4 py-3 text-sm">
+                      <td className="px-4 py-3 text-sm" onClick={(e) => e.stopPropagation()}>
                         <button
                           disabled={!s.puede('inventario.ajustar') && !s.puede('productos.editar')}
                           onClick={() => setMinimo(p)}
@@ -187,23 +193,13 @@ export default function Inventario() {
                           </span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                        <button className="mr-1 rounded bg-gray-100 px-2 py-1 text-sm text-gray-700 hover:bg-gray-200" onClick={() => setAbierto(p.id)}>🔍 Ver</button>
                         <Boton variante="texto" onClick={() => setKardex(p)}>Kardex</Boton>
                         {s.puede('inventario.ajustar') && <Boton variante="texto" onClick={() => setAjuste(p)}>Ajustar</Boton>}
                         {s.puede('inventario.trasladar') && s.sucursales.length > 1 && <Boton variante="texto" onClick={() => setTraslado(p)}>Trasladar</Boton>}
                       </td>
-                      <td className="px-4 py-3">
-                        <button onClick={() => alternar(p.id)} className="text-blue-500 hover:text-blue-700">{abiertos.has(p.id) ? '▲' : '▼'}</button>
-                      </td>
                     </tr>
-                    {abiertos.has(p.id) && (
-                      <tr>
-                        <td colSpan={columnas} className="bg-gray-50 p-4">
-                          <Lotes producto={p} verCostos={verCostos} />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
                 ))}
               </tbody>
             </Tabla>
@@ -243,6 +239,23 @@ export default function Inventario() {
         </div>
       </Tarjeta>
 
+      {posAbierto >= 0 && (
+        <DetalleProducto
+          p={filas[posAbierto]}
+          pos={posAbierto}
+          total={filas.length}
+          onMover={mover}
+          onCerrar={() => setAbierto(null)}
+          verCostos={verCostos}
+          bloqueado={Boolean(kardex || ajuste || traslado || minimo)}
+          acciones={{
+            kardex: () => setKardex(filas[posAbierto]),
+            ajustar: s.puede('inventario.ajustar') ? () => setAjuste(filas[posAbierto]) : null,
+            trasladar: s.puede('inventario.trasladar') && s.sucursales.length > 1 ? () => setTraslado(filas[posAbierto]) : null,
+            minimo: s.puede('inventario.ajustar') || s.puede('productos.editar') ? () => setMinimo(filas[posAbierto]) : null,
+          }}
+        />
+      )}
       <Kardex producto={kardex} onCerrar={() => setKardex(null)} />
       <Ajuste producto={ajuste} onCerrar={() => setAjuste(null)} />
       <Traslado producto={traslado} onCerrar={() => setTraslado(null)} />
@@ -324,6 +337,91 @@ function ConfigInventario({ general, puedeMinimo, pref, setPref, onCerrar }) {
 }
 
 // "Lotes disponibles": de qué ingresos viene la existencia actual (PEPS)
+// Detalle de un producto en un modal (antes era una fila expandible), como en Ingresos y el Resumen
+function DetalleProducto({ p, pos, total, onMover, onCerrar, verCostos, bloqueado, acciones }) {
+  const s = useSesion()
+  const m = s.moneda
+  useEffect(() => {
+    const tecla = (e) => {
+      if (bloqueado || e.target.closest?.('input, textarea, select')) return
+      if (e.key === 'ArrowLeft') onMover(-1)
+      if (e.key === 'ArrowRight') onMover(1)
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [onMover, bloqueado])
+  const valorVenta = Math.max(p.stock, 0) * Number(p.precio_venta || 0)
+  const costoProm = p.stock > 0 ? p.inversion / p.stock : null
+  const margen = costoProm != null && Number(p.precio_venta) > 0 ? ((Number(p.precio_venta) - costoProm) / Number(p.precio_venta)) * 100 : null
+  const boton = 'rounded-lg border bg-white px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40'
+  const titulo = (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-lg text-white">📦</span>
+      <span>{p.nombre}</span>
+      {p.bajo && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">⚠️ {p.stock <= 0 ? 'SIN STOCK' : 'BAJO STOCK'}</span>}
+    </span>
+  )
+  return (
+    <Modal abierto titulo={titulo} onCerrar={onCerrar} ancho="max-w-5xl">
+      <div className="space-y-5" data-detalle-producto>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
+            <div><dt className="text-xs text-gray-500">Código</dt><dd className="font-medium">{p.codigo}</dd></div>
+            <div><dt className="text-xs text-gray-500">Marca</dt><dd className="font-medium">{p.marca || '—'}</dd></div>
+            {p.codigo_barras && <div><dt className="text-xs text-gray-500">Código de barras</dt><dd className="font-medium">{p.codigo_barras}</dd></div>}
+            <div><dt className="text-xs text-gray-500">Sucursal</dt><dd className="font-medium">{s.sucursal?.nombre || '—'}</dd></div>
+          </dl>
+          <span className="flex items-center gap-2 text-sm text-gray-500">
+            <button className={boton} disabled={pos <= 0} onClick={() => onMover(-1)} title="Anterior (←)">← Anterior</button>
+            <span className="tabular-nums">{pos + 1} de {total}</span>
+            <button className={boton} disabled={pos >= total - 1} onClick={() => onMover(1)} title="Siguiente (→)">Siguiente →</button>
+          </span>
+        </div>
+
+        <div className={`grid grid-cols-2 gap-3 ${verCostos ? 'md:grid-cols-5' : 'md:grid-cols-3'}`}>
+          <Dato titulo="Stock" valor={fmtCant(p.stock)} color={p.stock < 0 ? 'text-red-600' : 'text-blue-600'} />
+          <Dato titulo="Mínimo" valor={fmtCant(p.min)} pie={p.propio ? 'Propio del producto' : 'Umbral general'} />
+          <Dato titulo="Precio de venta" valor={dinero(p.precio_venta, m)} color="text-green-600" />
+          {verCostos && <Dato titulo="Inversión" valor={dinero(p.inversion, m)} color="text-purple-600" pie={costoProm != null ? `Costo promedio ${dinero(costoProm, m)}` : ''} />}
+          {verCostos && (
+            <Dato
+              titulo="Valor a precio de venta"
+              valor={dinero(valorVenta, m)}
+              color="text-gray-800"
+              pie={margen != null ? `Ganancia estimada ${dinero(valorVenta - p.inversion, m)} · margen ${margen.toFixed(1)}%` : ''}
+            />
+          )}
+        </div>
+
+        <div className="rounded-xl border p-4">
+          <Lotes producto={p} verCostos={verCostos} />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-gray-400">Usa ← → para pasar al producto anterior o siguiente · Esc para cerrar.</p>
+          <div className="flex flex-wrap gap-2">
+            <Boton variante="secundario" onClick={acciones.kardex}>📋 Kardex</Boton>
+            {acciones.minimo && <Boton variante="secundario" onClick={acciones.minimo}>🎯 Mínimo</Boton>}
+            {acciones.trasladar && <Boton variante="secundario" onClick={acciones.trasladar}>🚚 Trasladar</Boton>}
+            {acciones.ajustar && <Boton onClick={acciones.ajustar}>⚖️ Ajustar existencia</Boton>}
+            <Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function Dato({ titulo, valor, pie, color = 'text-gray-800' }) {
+  return (
+    <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
+      <p className="text-xs font-medium text-gray-500">{titulo}</p>
+      <p className={`text-lg font-bold ${color}`}>{valor}</p>
+      {pie && <p className="text-xs text-gray-400">{pie}</p>}
+    </div>
+  )
+}
+
 function Lotes({ producto, verCostos }) {
   const s = useSesion()
   const [lotes, setLotes] = useState(null)

@@ -1,8 +1,54 @@
 // Recibos con los MISMOS formatos del sistema actual:
 //  - Normal: media carta (8.5 × 5.5 in), 20 productos por página.
-//  - Térmica 80 mm: altura dinámica según el contenido.
+//  - Térmica 80 mm: el largo de la hoja se mide del contenido justo antes de imprimir.
 // Los datos del encabezado y las notas al pie salen de la configuración de cada negocio.
 import { cantidad, escaparHtml as h, fechaHora } from './formato'
+
+// Térmica 80 mm: al abrir la ventana de impresión se mide lo que ocupa el contenido ya
+// dibujado (con sus fuentes) y la hoja se ajusta a ese largo exacto antes de imprimir.
+// Antes se estimaba contando líneas: gastaba papel en lo corto (mínimo 14 cm) y podía
+// cortar textos largos. margenMm: el margen vertical de @page (arriba + abajo).
+export const MIN_TERMICA_MM = 50
+export function scriptAltoTermica({ margenMm = 1, extraMm = 4 } = {}) {
+  return `<style id="hoja-termica">@page { size: 80mm 200mm; margin: ${margenMm}mm 2mm; }</style>
+<script>
+(function () {
+  var hecho = false
+  function medir() {
+    // Se mide hasta el borde inferior del último elemento impreso (no el alto de la ventana,
+    // que en documentos cortos es mayor que el contenido)
+    var fondo = 0, hijos = document.body.querySelectorAll('*')
+    for (var i = 0; i < hijos.length; i++) {
+      var el = hijos[i]
+      if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue
+      var r = el.getBoundingClientRect()
+      if (r.height > 0 && r.bottom > fondo) fondo = r.bottom
+    }
+    var px = Math.ceil(fondo + window.scrollY)
+    // 96 px = 1 pulgada = 25.4 mm; se suman los márgenes de la hoja y unos mm de holgura
+    return Math.max(${MIN_TERMICA_MM}, Math.ceil(px * 25.4 / 96) + ${2 * margenMm} + ${extraMm})
+  }
+  function imprimir() {
+    if (hecho) return
+    hecho = true
+    var mm = medir()
+    document.getElementById('hoja-termica').textContent = '@page { size: 80mm ' + mm + 'mm; margin: ${margenMm}mm 2mm; }'
+    document.documentElement.setAttribute('data-alto-mm', mm)
+    setTimeout(function () {
+      window.print()
+      setTimeout(function () { window.close() }, 600)
+    }, 50)
+  }
+  function listo() {
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(imprimir, imprimir)
+    else imprimir()
+    setTimeout(imprimir, 1500) // por si las fuentes nunca avisan
+  }
+  if (document.readyState === 'complete') listo()
+  else window.addEventListener('load', listo)
+})()
+</script>`
+}
 
 // Estilos de la impresión normal (copiados del sistema actual)
 const CSS_NORMAL = `
@@ -231,6 +277,9 @@ const CSS_NORMAL = `
       }
   .validez { margin: 2px 0 1px 0; font-size: 6.5pt; background-color: #fffbeb; padding: 2px 4px; border: 0.5px dashed #f59e0b; }
   .col-total { width: 47%; text-align: right; }
+
+          .anulado { border: 2px solid #c00; color: #c00; text-align: center; font-weight: bold; font-size: 9pt; letter-spacing: 1px; padding: 2px 4px; margin: 2px 0 3px; }
+          .anulado span { font-size: 6.5pt; letter-spacing: 0; font-weight: normal; color: #000; }
 `
 
 const NOTAS_VENTA = ['Sujeto a cambios sin previo aviso.']
@@ -311,6 +360,18 @@ export function imprimir(doc, negocio, formato = 'normal') {
   win.document.close()
 }
 
+// Documento anulado (venta, cotización, pago) o envío cancelado: texto para el aviso
+function anulacionDe(doc) {
+  const a = doc.anulacion
+  if (!a) return null
+  const palabra = a.estado || 'ANULADO'
+  const detalle = [a.fecha ? `${palabra === 'CANCELADO' ? 'Cancelado' : 'Anulado'} el ${fechaHora(a.fecha)}` : null, a.motivo ? `Motivo: ${a.motivo}` : null]
+    .filter(Boolean)
+    .join(' · ')
+  const cosa = { venta: 'VENTA', cotizacion: 'COTIZACIÓN', abono: 'PAGO', envio: 'ENVÍO' }[doc.tipo] || 'DOCUMENTO'
+  return { palabra, aviso: `${cosa} ${palabra}`, detalle }
+}
+
 export function htmlNormal(doc, negocio) {
   const c = config(negocio, doc)
   const m = c.moneda
@@ -320,6 +381,7 @@ export function htmlNormal(doc, negocio) {
   const etiqueta = doc.etiqueta || (esCot ? 'No.:' : 'Venta:')
   const porPagina = 20
   const paginas = Math.max(1, Math.ceil(doc.items.length / porPagina))
+  const an = anulacionDe(doc)
   let x = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${h(titulo)} - ${h(doc.folio)}</title>
 <style>${CSS_NORMAL}</style></head><body><div class="recibo-container">`
 
@@ -330,6 +392,7 @@ export function htmlNormal(doc, negocio) {
       x += `<div class="header"><h1>${h(c.nombre)}</h1>
         ${c.lineas.map((l) => `<p class="direccion">${h(l)}</p>`).join('')}
         <p class="titulo">${h(titulo)}</p></div>
+        ${an ? `<div class="anulado" data-anulado>*** ${h(an.aviso)} ***${an.detalle ? `<br/><span>${h(an.detalle)}</span>` : ''}</div>` : ''}
         <div class="info-section">
           <div class="info-row"><span class="info-label">${h(etiqueta)}</span> ${h(doc.folio)}</div>
           <div class="info-row"><span class="info-label">Fecha:</span> ${fechaHora(doc.fecha)}</div>
@@ -343,7 +406,7 @@ export function htmlNormal(doc, negocio) {
         </div>`
     } else {
       x += `<div class="header" style="margin-bottom: 2px;">
-        <p class="titulo">${h(titulo)} (Continuación)</p>
+        <p class="titulo">${h(titulo)} (Continuación)${an ? ` — ${h(an.palabra)}` : ''}</p>
         <p class="direccion">${esCot ? 'No.' : 'Venta'}: ${h(doc.folio)} - Cliente: ${h(doc.cliente?.nombre)}</p></div>`
     }
     x += `<div class="encabezados-productos"><div class="col-cantidad">C</div><div class="col-producto">Producto</div>
@@ -358,7 +421,7 @@ export function htmlNormal(doc, negocio) {
       if (Number(doc.recargo) > 0) {
         x += `<div class="info-row" style="text-align:right;font-size:6.5pt;">Incluye recargo por ${doc.cuotas || ''} cuotas: ${fmt(doc.recargo, m)}</div>`
       }
-      x += `<div class="total">${esAbono ? 'TOTAL PAGADO' : 'TOTAL'}: ${fmt(doc.total, m)}</div>`
+      x += `<div class="total">${esAbono ? 'TOTAL PAGADO' : 'TOTAL'}: ${fmt(doc.total, m)}${an ? ` (${h(an.palabra)})` : ''}</div>`
       for (const l of doc.lineasFinales || []) x += `<div class="info-row" style="text-align:right;font-weight:bold;">${h(l)}</div>`
       if (!esCot && !esAbono && doc.tipo_pago === 'CREDITO') {
         x += `<div class="info-section" style="margin-top: 2px; padding: 1px; background-color: #f0f0f0; border-left: 3px solid #9c27b0;">
@@ -389,26 +452,23 @@ export function htmlTermica(doc, negocio) {
   const esAbono = doc.tipo === 'abono'
   const titulo = doc.titulo || (esCot ? 'COTIZACIÓN' : c.tituloVenta)
   const T = c.tamanoTermica
+  const an = anulacionDe(doc)
   const fs = { base: 11 + T, enc: 13 + T, datos: 10 + T, total: 12 + T, gracias: 12 + T, notas: 12 + T, marca: 10 + T }
 
-  let lineasDatos = 5
   const datos = [
     `<div><strong>${h(doc.etiqueta || (esCot ? 'Cotización:' : 'Venta:'))}</strong> ${h(doc.folio)}</div>`,
     `<div><strong>Fecha:</strong> ${fechaHora(doc.fecha)}</div>`,
     `<div style="margin-top:4px;"></div>`,
     `<div><strong>Cliente:</strong> ${h(doc.cliente?.nombre)}</div>`,
   ]
-  if (doc.cliente?.nit && doc.cliente.nit !== 'CF') { datos.push(`<div><strong>NIT:</strong> ${h(doc.cliente.nit)}</div>`); lineasDatos++ }
+  if (doc.cliente?.nit && doc.cliente.nit !== 'CF') { datos.push(`<div><strong>NIT:</strong> ${h(doc.cliente.nit)}</div>`) }
   if (!esCot && !esAbono && doc.tipo !== 'envio') datos.push(`<div><strong>Tipo:</strong> ${tipoTexto(doc)}</div>`)
-  if (doc.vendedor) { datos.push(`<div><strong>Atendido por:</strong> ${h(doc.vendedor)}</div>`); lineasDatos++ }
-  if (doc.cliente?.telefono) { datos.push(`<div><strong>Teléfono:</strong> ${h(doc.cliente.telefono)}</div>`); lineasDatos++ }
-  if (doc.cliente?.direccion) { datos.push(`<div><strong>Dirección:</strong> ${h(doc.cliente.direccion)}</div>`); lineasDatos++ }
+  if (doc.vendedor) { datos.push(`<div><strong>Atendido por:</strong> ${h(doc.vendedor)}</div>`) }
+  if (doc.cliente?.telefono) { datos.push(`<div><strong>Teléfono:</strong> ${h(doc.cliente.telefono)}</div>`) }
+  if (doc.cliente?.direccion) { datos.push(`<div><strong>Dirección:</strong> ${h(doc.cliente.direccion)}</div>`) }
 
-  let lineas = 0
   const filas = doc.items.map((it) => {
     const nombreConPrecio = `${it.descripcion} (${fmt(it.precio_final, m)})`
-    const porLinea = Math.max(30, 36 - T * 2)
-    lineas += Math.max(Math.ceil(nombreConPrecio.length / porLinea), 1) + (it.marca ? 1 : 0)
     return `<tr><td style="text-align:center; vertical-align:top; font-weight:bold;">${cantidad(it.cantidad)}</td>
       <td style="vertical-align:top; overflow:hidden; word-wrap:break-word; font-weight:bold;">${h(nombreConPrecio)}
         ${it.marca ? `<div style="font-size:${fs.marca}px; color:#666; font-weight:bold;">Marca: ${h(it.marca)}</div>` : ''}</td>
@@ -416,10 +476,6 @@ export function htmlTermica(doc, negocio) {
   })
 
   const notas = doc.notasPie || (esAbono ? [] : esCot ? c.notasCotizacion : c.notasVenta)
-  const extra = (doc.lineasFinales || []).length + (Number(doc.recargo) > 0 ? 1 : 0) + (doc.tipo_pago === 'CREDITO' && !esCot ? 2 : 0) + (esCot ? 1 : 0) + (doc.notas ? 2 : 0) + notas.length
-  const alturaMin = 140 + T * 5
-  const mmLinea = 4 + T * 0.2
-  const altura = Math.max((lineasDatos + c.lineas.length + 2 + 1 + lineas + 4 + extra) * mmLinea, alturaMin)
 
   let vence = ''
   if (esCot && doc.validez_dias) {
@@ -432,12 +488,13 @@ export function htmlTermica(doc, negocio) {
     <h2 style="text-align:center; margin:4px 0 2px; font-size:${fs.enc}px; font-weight:bold;">${h(c.nombre)}</h2>
     ${c.lineas.map((l) => `<p style="text-align:center; margin:0; font-size:${fs.datos}px; font-weight:bold;">${h(l)}</p>`).join('')}
     <p style="text-align:center; margin:2px 0 6px; font-size:${fs.datos}px; font-weight:bold;">${h(titulo)}</p>
+    ${an ? `<div data-anulado style="text-align:center; border:2px solid #000; padding:3px; margin:0 0 6px; font-size:${fs.total}px; font-weight:bold;">*** ${h(an.aviso)} ***${an.detalle ? `<div style="font-size:${fs.datos}px;">${h(an.detalle)}</div>` : ''}</div>` : ''}
     <div style="font-size:${fs.datos}px; margin-bottom:6px; font-weight:bold;">${datos.join('')}</div>
     <table style="width:100%; border-collapse:collapse; font-size:${fs.datos}px; table-layout:fixed; font-weight:bold;">
       <thead><tr><th style="width:12%; text-align:center;">C</th><th style="width:66%; text-align:left;">Producto</th><th style="width:24%; text-align:right;">Subtotal</th></tr></thead>
       <tbody>${filas.join('')}</tbody></table>
     ${Number(doc.recargo) > 0 ? `<div style="text-align:right; font-size:${fs.datos}px; margin-top:6px;">Recargo ${doc.cuotas || ''} cuotas: ${fmt(doc.recargo, m)}</div>` : ''}
-    <div style="text-align:right; font-weight:bold; font-size:${fs.total}px; margin:8px 0;">${esAbono ? 'TOTAL PAGADO' : 'TOTAL'}: ${fmt(doc.total, m)}</div>
+    <div style="text-align:right; font-weight:bold; font-size:${fs.total}px; margin:8px 0;">${esAbono ? 'TOTAL PAGADO' : 'TOTAL'}: ${fmt(doc.total, m)}${an ? ` (${h(an.palabra)})` : ''}</div>
     ${(doc.lineasFinales || []).map((l) => `<div style="text-align:right; font-size:${fs.datos}px;">${h(l)}</div>`).join('')}
     ${!esCot && !esAbono && doc.tipo_pago === 'CREDITO' ? `<div style="font-size:${fs.datos}px; margin-bottom:6px; border:1px dashed #000; padding:2px 4px;">VENTA AL CRÉDITO<br/>Saldo pendiente: ${fmt(doc.saldo_pendiente ?? doc.total, m)}</div>` : ''}
     ${vence ? `<div style="font-size:${fs.datos}px; margin-bottom:6px; border:1px dashed #000; padding:2px 4px;">Válida por ${doc.validez_dias} días (hasta el ${vence})</div>` : ''}
@@ -447,9 +504,8 @@ export function htmlTermica(doc, negocio) {
       ${notas.map((n) => `*${h(n)}`).join('<br/>')}</div>` : ''}</div>`
 
   return `<html><head><meta charset="utf-8"><style>
-    @page { size: 80mm ${altura}mm; margin: 1mm 2mm; }
     body { margin:0; width:76mm; font-family:'Courier New', monospace; font-size:${fs.base}px; font-weight: bold; }
-  </style></head><body onload="window.print(); setTimeout(()=>window.close(),600)">${contenido}</body></html>`
+  </style></head><body>${contenido}${scriptAltoTermica({ margenMm: 1 })}</body></html>`
 }
 
 // Recibo de pago (abono a crédito), en el mismo formato de los recibos de venta
@@ -457,6 +513,7 @@ export function documentoAbono(abono, cliente, saldoAnterior, saldoNuevo, vended
   return {
     tipo: 'abono',
     sucursal_id: abono.sucursal_id || null,
+    anulacion: abono.estado === 'ANULADO' ? { estado: 'ANULADO', motivo: abono.motivo_anulacion || null, fecha: abono.anulado_en || null } : null,
     titulo: 'RECIBO DE PAGO - ABONO A CRÉDITO',
     etiqueta: 'Pago:',
     folio: abono.folio,
@@ -509,6 +566,7 @@ export function documentoEnvio(e, moneda = 'Q') {
   return {
     tipo: 'envio',
     sucursal_id: e.sucursal_id || null,
+    anulacion: e.estado === 'CANCELADO' ? { estado: 'CANCELADO', motivo: e.motivo_cancelacion || null, fecha: null } : null,
     titulo: 'NOTA DE ENVÍO',
     etiqueta: 'Envío:',
     folio: e.folio,

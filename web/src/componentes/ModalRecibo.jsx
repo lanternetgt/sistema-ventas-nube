@@ -11,6 +11,15 @@ import { Aviso, Campo, Input } from './ui'
  * solo para esta impresión, interruptor Normal / Térmica 80mm, Imprimir y Descargar PDF.
  * Se abre al completar una venta o cotización y desde el historial (🧾).
  */
+// La vista previa nunca muestra barras de desplazamiento: el recuadro ya se ajusta al
+// ancho y alto del documento (en Windows aparecían flechas al pie de algunos recibos)
+// Solo en <html> (la ventana): en <body> recortaría el contenido, que en térmica es más ancho que el body
+const SIN_BARRAS = '<style>html { overflow: hidden !important; }</style>'
+const vistaPrevia = (html) => {
+  const limpio = sinScripts(html)
+  return limpio.includes('</head>') ? limpio.replace('</head>', `${SIN_BARRAS}</head>`) : SIN_BARRAS + limpio
+}
+
 export default function ModalRecibo({ doc, onCerrar, formato, setFormato, textoCerrar = 'Cerrar', aviso }) {
   const s = useSesion()
   const [dir, setDir] = useState('')
@@ -61,9 +70,28 @@ export default function ModalRecibo({ doc, onCerrar, formato, setFormato, textoC
   const medir = () => {
     const d = marco.current?.contentDocument
     if (!d?.body) return
-    setAlto(Math.ceil(d.body.getBoundingClientRect().height) + 24)
-    const w = d.documentElement.scrollWidth
-    if (w > anchoPx + 2) setAnchoMedido(w + 4)
+    const ajustar = () => {
+      // Alto hasta el último elemento dibujado (también si las fuentes cargan después)
+      let fondo = 0
+      d.body.querySelectorAll('*').forEach((el) => {
+        const r = el.getBoundingClientRect()
+        if (r.height > 0 && r.bottom > fondo) fondo = r.bottom
+      })
+      setAlto(Math.ceil(fondo) + 24)
+      // Ancho hasta el borde derecho del elemento que más sobresale
+      let derecha = Math.max(d.documentElement.scrollWidth, d.body.scrollWidth)
+      d.body.querySelectorAll('*').forEach((el) => {
+        const r = el.getBoundingClientRect()
+        // scrollWidth incluye el texto que se sale de su celda (p. ej. "Subtotal" en una columna angosta)
+        const borde = Math.max(r.right, r.left + el.scrollWidth)
+        if (r.width > 0 && borde > derecha) derecha = borde
+      })
+      const w = Math.ceil(derecha)
+      // Cualquier exceso, aunque sea de 1 px (redondeo de mm a px en Windows), agranda la vista previa
+      if (w > anchoPx) setAnchoMedido(w + 4)
+    }
+    ajustar()
+    d.fonts?.ready?.then(ajustar).catch(() => {})
   }
 
   if (!doc) return null
@@ -130,7 +158,7 @@ export default function ModalRecibo({ doc, onCerrar, formato, setFormato, textoC
                 ref={marco}
                 title="Vista previa del recibo"
                 sandbox="allow-same-origin"
-                srcDoc={sinScripts(html)}
+                srcDoc={vistaPrevia(html)}
                 onLoad={medir}
                 style={{ width: anchoPx, height: alto, border: 0, background: '#fff', transform: `scale(${escala})`, transformOrigin: 'top left' }}
               />
