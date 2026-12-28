@@ -675,7 +675,8 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
       fin.setDate(fin.getDate() + 1)
       let q = supabase
         .from(esCot ? 'cotizaciones' : 'ventas')
-        .select(`id, folio, fecha, total, estado, tipo_pago, notas, clientes(nombre, nit), ${esCot ? 'cotizacion_detalle(count), ventas(id, folio, estado)' : 'venta_detalle(count), devoluciones(monto)'}`, { count: 'exact' })
+        // Las líneas se cuentan con su id: «detalle(count)» lee la fila entera, y los costos de venta_detalle solo los ve quien tiene permiso
+        .select(`id, folio, fecha, total, estado, tipo_pago, notas, clientes(nombre, nit), ${esCot ? 'cotizacion_detalle(id), ventas(id, folio, estado)' : 'venta_detalle(id), devoluciones(monto)'}`, { count: 'exact' })
         .gte('fecha', new Date(`${f.inicio}T00:00:00`).toISOString())
         .lt('fecha', fin.toISOString())
         .order('fecha', { ascending: false })
@@ -820,7 +821,7 @@ function Historial({ esCot, recarga, formato, setFormato, onEditar, autorizacion
           </thead>
           <tbody>
             {visibles.map((x) => {
-              const items = (x.venta_detalle || x.cotizacion_detalle || [])[0]?.count ?? ''
+              const items = (x.venta_detalle || x.cotizacion_detalle || []).length
               const anulada = x.estado === 'ANULADA'
               return (
                 <tr
