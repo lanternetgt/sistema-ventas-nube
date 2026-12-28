@@ -40,5 +40,10 @@ export function convertirError(error) {
   }
   if (error?.code === '23505') msg = 'Ya existe un registro con ese código o nombre.'
   if (/JWT expired/i.test(msg)) msg = 'La sesión expiró. Vuelve a iniciar sesión.'
+  // La base avisa así cuando la sesión ya se cerró (se salió, se cambió la contraseña o se desactivó la cuenta)
+  if (code === 'PT401' || /Tu sesión se cerró/i.test(msg)) {
+    msg = 'Tu sesión se cerró. Entra de nuevo.'
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('sesion-cerrada'))
+  }
   return new ErrorSistema(msg, { hint: error?.hint, code })
 }

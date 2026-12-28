@@ -7,7 +7,7 @@ export async function cargarDocumento(tipo, id, productoPorId = new Map()) {
   const detalle = esVenta ? 'venta_detalle' : 'cotizacion_detalle'
   const { data, error } = await supabase
     .from(tabla)
-    .select(`*, clientes(nombre, nit, telefono, direccion), usuarios:usuario_id(nombre), ${detalle}(*)${esVenta ? '' : ', ventas(folio, estado, fecha)'}`)
+    .select(`*, clientes(nombre, nit, telefono, direccion), usuarios:usuario_id(nombre), ${esVenta ? 'venta_detalle(id, venta_id, producto_id, descripcion, cantidad, cantidad_devuelta, precio_lista, precio_unitario, precio_final, subtotal)' : 'cotizacion_detalle(*)'}${esVenta ? '' : ', ventas(folio, estado, fecha)'}`)
     .eq('id', id)
     .single()
   if (error) throw convertirError(error)

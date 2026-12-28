@@ -10,6 +10,7 @@ export default function Login() {
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
   const [error, setError] = useState('')
+  const [aviso] = useState(() => { const a = sessionStorage.getItem('aviso_entrada') || ''; sessionStorage.removeItem('aviso_entrada'); return a })
   const [entrando, setEntrando] = useState(false)
   const [codigoManual, setCodigoManual] = useState('')
 
@@ -115,6 +116,7 @@ export default function Login() {
                 <label className="mb-2 block text-sm font-medium text-gray-700">Contraseña</label>
                 <input className={input} type="password" value={clave} onChange={(e) => setClave(e.target.value)} placeholder="Ingresa tu contraseña" autoComplete="current-password" required />
               </div>
+              {aviso && !error && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" data-aviso-entrada>{aviso}</div>}
               {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
               <button
                 type="submit"

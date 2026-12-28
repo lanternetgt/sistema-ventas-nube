@@ -1,8 +1,14 @@
 // Reduce una imagen antes de subirla (ahorra espacio y tráfico de Supabase).
 // Fondos: JPG de hasta 1920 px. Logos: PNG de hasta 512 px (conserva transparencia).
+//
+// Seguridad: TODA imagen se vuelve a dibujar en un lienzo y se guarda como píxeles nuevos.
+// Así no viaja nada del archivo original: ni código escondido (un SVG es texto y puede
+// llevar <script>), ni datos agregados al final del archivo, ni la ubicación GPS de la cámara.
+// Los SVG también se convierten a PNG: el navegador los dibuja como imagen, sin ejecutar
+// su código, y lo que se sube es solo el dibujo.
 export async function prepararImagen(archivo, { maxLado = 1920, tipo = 'image/jpeg', calidad = 0.82 } = {}) {
-  if (archivo.type === 'image/svg+xml') return archivo // los SVG ya son livianos
-  const url = URL.createObjectURL(archivo)
+  const esSvg = archivo.type === 'image/svg+xml' || /\.svg$/i.test(archivo.name || '')
+  const url = URL.createObjectURL(esSvg ? new Blob([archivo], { type: 'image/svg+xml' }) : archivo)
   try {
     const img = await new Promise((ok, mal) => {
       const i = new Image()
@@ -10,12 +16,27 @@ export async function prepararImagen(archivo, { maxLado = 1920, tipo = 'image/jp
       i.onerror = () => mal(new Error('No se pudo leer la imagen'))
       i.src = url
     })
-    const escala = Math.min(1, maxLado / Math.max(img.width, img.height))
+    // Un SVG sin tamaño propio se dibuja al tamaño máximo pedido
+    const ancho = img.naturalWidth || (esSvg ? maxLado : 0)
+    const alto = img.naturalHeight || (esSvg ? maxLado : 0)
+    if (!ancho || !alto) throw new Error('No se pudo leer la imagen')
+    const escala = esSvg ? maxLado / Math.max(ancho, alto) : Math.min(1, maxLado / Math.max(ancho, alto))
     const c = document.createElement('canvas')
-    c.width = Math.round(img.width * escala)
-    c.height = Math.round(img.height * escala)
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
-    return await new Promise((ok) => c.toBlob(ok, tipo, calidad))
+    c.width = Math.max(1, Math.round(ancho * escala))
+    c.height = Math.max(1, Math.round(alto * escala))
+    const ctx = c.getContext('2d')
+    if (tipo === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff' // JPG no tiene transparencia
+      ctx.fillRect(0, 0, c.width, c.height)
+    }
+    ctx.drawImage(img, 0, 0, c.width, c.height)
+    let blob
+    try {
+      blob = await new Promise((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error('vacía'))), tipo, calidad))
+    } catch {
+      throw new Error('Esta imagen no se pudo convertir. Guárdala como PNG o JPG e intenta de nuevo.')
+    }
+    return blob
   } finally {
     URL.revokeObjectURL(url)
   }

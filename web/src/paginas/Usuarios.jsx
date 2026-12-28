@@ -27,11 +27,14 @@ export default function Usuarios() {
   const [plan, setPlan] = useState(null) // { plan, max_usuarios, activos } — sin plan: sin límite
   const cargar = async () => {
     supabase.rpc('mi_plan').then(({ data }) => setPlan(data || null))
-    const [u, r] = await Promise.all([
-      supabase.from('usuarios').select('*, roles(nombre, es_admin), sucursales!usuarios_sucursal_id_fkey(nombre)').order('nombre'),
+    // El usuario de entrada de cada quien lo da aparte la base, y solo a quien gestiona usuarios
+    const [u, r, cuentas] = await Promise.all([
+      supabase.from('usuarios').select('id, negocio_id, nombre, rol_id, sucursal_id, todas_sucursales, activo, created_at, roles(nombre, es_admin), sucursales!usuarios_sucursal_id_fkey(nombre)').order('nombre'),
       supabase.from('roles').select('*, rol_permisos(permiso)').order('nombre'),
+      supabase.rpc('lista_usuarios'),
     ])
-    setUsuarios(u.data || [])
+    const entrada = new Map((cuentas.data || []).map((x) => [x.id, x.usuario]))
+    setUsuarios((u.data || []).map((x) => ({ ...x, usuario: entrada.get(x.id) || '' })))
     setRoles(r.data || [])
   }
   useEffect(() => { cargar() }, [])
@@ -56,7 +59,7 @@ export default function Usuarios() {
                 <td>{u.roles?.nombre}</td>
                 <td>{u.todas_sucursales ? 'Todas' : u.sucursales?.nombre}</td>
                 <td>{u.activo ? 'Activo' : 'Inactivo'}</td>
-                <td className="text-right"><Boton variante="texto" onClick={() => setEditar({ ...u, password: '' })}>Editar</Boton></td>
+                <td className="text-right"><Boton variante="texto" onClick={() => setEditar({ ...u, password: '', actual: '' })}>Editar</Boton></td>
               </tr>
             ))}
           </tbody>
@@ -99,7 +102,11 @@ function EditarUsuario({ datos, roles, onCerrar, onListo }) {
         if (error) throw convertirError(error)
         if (f.password) {
           if (f.password.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres')
-          await funcionUsuarios({ accion: 'password', usuario_id: f.id, password: f.password })
+          const propia = f.id === s.usuario.id
+          if (propia && !f.actual) throw new Error('Escribe también tu contraseña actual')
+          await funcionUsuarios({ accion: 'password', usuario_id: f.id, password: f.password, ...(propia ? { actual: f.actual } : {}) })
+          // Cambiar la contraseña cierra todas las sesiones de esa cuenta; la tuya se abre de nuevo con la nueva
+          if (propia) await supabase.auth.signInWithPassword({ email: s.authSesion.user.email, password: f.password })
         }
         if (f.activo !== datos.activo) await funcionUsuarios({ accion: f.activo ? 'activar' : 'desactivar', usuario_id: f.id })
       }
@@ -136,6 +143,11 @@ function EditarUsuario({ datos, roles, onCerrar, onListo }) {
             </Campo>
           ) : (
             <Campo etiqueta={f.nuevo ? 'Contraseña' : 'Nueva contraseña (opcional)'}><Input type="text" value={f.password} onChange={c('password')} autoComplete="off" /></Campo>
+          )}
+          {!f.nuevo && f.id === s.usuario.id && f.password && (
+            <Campo etiqueta="Tu contraseña actual" ayuda="Para cambiar la tuya: así nadie la cambia si dejaste la sesión abierta">
+              <Input type="password" value={f.actual || ''} onChange={c('actual')} autoComplete="current-password" />
+            </Campo>
           )}
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.todas_sucursales} onChange={c('todas_sucursales')} /> Puede trabajar en todas las sucursales</label>

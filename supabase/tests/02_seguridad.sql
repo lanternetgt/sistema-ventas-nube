@@ -523,6 +523,133 @@ begin
 end $$;
 reset role;
 -- =====================================================================
+-- 8. QUIEN GESTIONA USUARIOS SIN SER ADMINISTRADOR (0041)
+-- =====================================================================
+insert into auth.users (id, email, encrypted_password) values
+ ('00000000-0000-0000-0000-0000000000a4', 'encargado@ferre-a.pos.local', extensions.crypt('clave123', extensions.gen_salt('bf'))) on conflict do nothing;
+insert into roles (negocio_id, nombre) select neg_a, 'Encargado de personal' from seg.ids;
+insert into rol_permisos (negocio_id, rol_id, permiso) select r.negocio_id, r.id, x from roles r, unnest(array['usuarios.gestionar', 'ventas.ver']) x where r.nombre = 'Encargado de personal';
+insert into usuarios (id, negocio_id, usuario, nombre, rol_id, sucursal_id)
+select '00000000-0000-0000-0000-0000000000a4', neg_a, 'encargado', 'Encargado A', (select id from roles where nombre = 'Encargado de personal'), suc_a from seg.ids;
+create table seg.ataques_enc (nombre text, sql text);
+grant select on seg.ataques_enc to public;
+insert into seg.ataques_enc values
+ ('volver administrador su propio rol', $q$update roles set es_admin = true where nombre = 'Encargado de personal'$q$),
+ ('volver administrador otro rol', $q$update roles set es_admin = true where id = (select rol_vende_a from seg.ids)$q$),
+ ('crear un rol de administrador', $q$insert into roles (negocio_id, nombre, es_admin) select neg_a, 'Jefe', true from seg.ids$q$),
+ ('renombrar o borrar el rol Administrador', $q$update roles set nombre = 'x' where id = (select rol_admin_a from seg.ids)$q$),
+ ('darse permisos a sí mismo', $q$insert into rol_permisos (negocio_id, rol_id, permiso) select neg_a, (select id from roles where nombre = 'Encargado de personal'), 'config.editar' from seg.ids$q$),
+ ('repartir permisos que no tiene', $q$insert into rol_permisos (negocio_id, rol_id, permiso) select neg_a, rol_vende_a, 'inventario.ver_costos' from seg.ids$q$),
+ ('asignarse el rol de administrador', $q$update usuarios set rol_id = (select rol_admin_a from seg.ids) where id = '00000000-0000-0000-0000-0000000000a4'$q$),
+ ('asignar el rol de administrador a otro', $q$update usuarios set rol_id = (select rol_admin_a from seg.ids) where id = '00000000-0000-0000-0000-0000000000a2'$q$),
+ ('cambiar el nombre de un administrador', $q$update usuarios set nombre = 'x' where id = '00000000-0000-0000-0000-0000000000a1'$q$),
+ ('cambiar la sucursal de un administrador', $q$update usuarios set todas_sucursales = false, sucursal_id = null where id = '00000000-0000-0000-0000-0000000000a1'$q$);
+select pg_temp.como('00000000-0000-0000-0000-0000000000a4');
+set role authenticated;
+do $$
+declare a record; h text; n int; cambio boolean;
+begin
+  for a in select * from seg.ataques_enc loop
+    h := seg.huella_a();
+    begin
+      execute a.sql; get diagnostics n = row_count;
+      cambio := seg.huella_a() <> h;
+      perform seg.anotar('Gestionar usuarios', 'Sin ser administrador no puede ' || a.nombre, not cambio, case when cambio then 'se aplicó' end);
+    exception when others then
+      perform seg.anotar('Gestionar usuarios', 'Sin ser administrador no puede ' || a.nombre, true, left(sqlerrm, 80));
+    end;
+  end loop;
+  -- El nombre de usuario de entrada no lo cambia nadie desde la app (solo el superadmin)
+  update usuarios set usuario = 'otro' where id = '00000000-0000-0000-0000-0000000000a2';
+  perform seg.anotar('Gestionar usuarios', 'El usuario de entrada no se cambia desde el negocio', not exists (select 1 from public.lista_usuarios() where usuario = 'otro'));
+  -- Sí puede lo suyo: crear un rol con permisos que tiene y asignarlo a un vendedor
+  insert into roles (negocio_id, nombre) select neg_a, 'Ayudante' from seg.ids;
+  insert into rol_permisos (negocio_id, rol_id, permiso) select neg_a, (select id from roles where nombre = 'Ayudante'), 'ventas.ver' from seg.ids;
+  perform seg.anotar('Gestionar usuarios', 'Sí crea roles con permisos que él tiene', exists (select 1 from rol_permisos rp join roles r on r.id = rp.rol_id where r.nombre = 'Ayudante'));
+end $$;
+reset role;
+delete from rol_permisos where rol_id in (select id from roles where nombre in ('Ayudante'));
+delete from roles where nombre = 'Ayudante';
+
+-- =====================================================================
+-- 9. LO QUE NO HACE FALTA VER (0041)
+-- =====================================================================
+select pg_temp.como('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+do $$
+declare t text; ok boolean;
+begin
+  foreach t in array array['select usuario from usuarios', 'select costo_unitario from venta_detalle', 'select costo_unitario from movimientos', 'select costo_referencia from historial_precios', 'select * from usuarios', 'select * from venta_detalle'] loop
+    begin execute t; ok := false; exception when insufficient_privilege then ok := true; end;
+    perform seg.anotar('Datos ocultos', 'Vendedor: ' || t || ' → rechazado', ok);
+  end loop;
+  perform seg.anotar('Datos ocultos', 'Vendedor ve los nombres del personal, no sus usuarios de entrada',
+    (select count(*) from usuarios) > 1 and (select count(*) from lista_usuarios()) = 1);
+  begin perform count(*) from (select id, cantidad, precio_final from venta_detalle) x; ok := true;
+  exception when others then ok := false; end;
+  perform seg.anotar('Datos ocultos', 'El detalle de ventas se sigue leyendo sin los costos', ok);
+end $$;
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a4');
+set role authenticated;
+do $$ begin
+  perform seg.anotar('Datos ocultos', 'Quien gestiona usuarios sí ve los usuarios de entrada', (select count(*) from lista_usuarios()) >= 3);
+end $$;
+reset role;
+
+-- =====================================================================
+-- 10. SESIONES (0041): un pase copiado deja de servir al cerrar la sesión
+-- =====================================================================
+insert into auth.sessions (id, user_id) values ('5e550000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a1');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false),
+       set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","session_id":"5e550000-0000-0000-0000-0000000000a1"}', false);
+set role authenticated;
+do $$ begin
+  perform seg.anotar('Sesiones', 'Con la sesión abierta todo funciona', public.mi_negocio() is not null and (select count(*) from ventas) > 0);
+end $$;
+reset role;
+delete from auth.sessions where id = '5e550000-0000-0000-0000-0000000000a1';  -- salir, cambio de clave o cuenta bloqueada
+set role authenticated;
+do $$
+declare n int; e text;
+begin
+  perform seg.anotar('Sesiones', 'Cerrada: el pase ya no da el negocio ni permisos', public.mi_negocio() is null and not public.tengo_permiso('ventas.ver'));
+  select count(*) into n from ventas;
+  perform seg.anotar('Sesiones', 'Cerrada: no lee ventas', n = 0, n::text);
+  perform set_config('request.method', 'POST', true);   -- como una petición real de la página
+  begin perform public.mi_sesion(); e := 'respondió';
+  exception when others then e := sqlstate || ' ' || sqlerrm; end;
+  perform seg.anotar('Sesiones', 'Cerrada: la página recibe «Tu sesión se cerró» (HTTP 401)', e like 'PT401%', e);
+  perform set_config('request.method', '', true);
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', false);
+-- Una cuenta de superadministrador con la sesión cerrada tampoco entra a la plataforma
+insert into auth.sessions (id, user_id) values ('5e550000-0000-0000-0000-0000000000ff', '00000000-0000-0000-0000-0000000000ff');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000ff', false),
+       set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000ff","session_id":"5e550000-0000-0000-0000-0000000000ff"}', false);
+set role authenticated;
+do $$ begin perform seg.anotar('Sesiones', 'Superadmin con sesión abierta: sí', public.es_superadmin()); end $$;
+reset role;
+delete from auth.sessions where user_id = '00000000-0000-0000-0000-0000000000ff';
+set role authenticated;
+do $$ begin perform seg.anotar('Sesiones', 'Superadmin con sesión cerrada: no', not public.es_superadmin()); end $$;
+reset role;
+select set_config('request.jwt.claims', '', false);
+
+-- =====================================================================
+-- 11. FEL (0041): solo la activa el superadmin
+-- =====================================================================
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+update negocios set fel_habilitado = true, fel_config = '{"x":1}' where id = mi_negocio();
+reset role;
+do $$ begin
+  perform seg.anotar('Escalada', 'El administrador no activa la FEL por su cuenta',
+    not (select fel_habilitado or fel_config is not null from negocios where id = (select neg_a from seg.ids)));
+end $$;
+
+-- =====================================================================
 -- RESULTADO
 -- =====================================================================
 \pset format aligned

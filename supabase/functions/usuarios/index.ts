@@ -1,5 +1,7 @@
 // Edge Function "usuarios": crear usuarios, cambiar contraseñas y activar/desactivar.
 // Desde la 0036: la contraseña de un administrador solo la cambia el superadmin o él mismo.
+// Desde la 0041: para cambiar la propia hay que escribir la actual (una sesión abierta no basta).
+// Cambiar una contraseña cierra todas las sesiones de esa cuenta (Supabase lo hace solo).
 // Necesita la llave de servicio, por eso vive en el servidor y no en el navegador.
 // Supabase provee las llaves automáticamente: las nuevas (SUPABASE_PUBLISHABLE_KEYS y
 // SUPABASE_SECRET_KEYS) o las anteriores (SUPABASE_ANON_KEY y SUPABASE_SERVICE_ROLE_KEY).
@@ -149,6 +151,18 @@ Deno.serve(async (req) => {
         return responder({ error: 'La contraseña de un administrador solo se restablece desde la plataforma (superadministrador)' }, 403)
       }
       if (String(body.password || '').length < 6) return responder({ error: 'La contraseña debe tener al menos 6 caracteres' }, 400)
+      // La propia: se confirma la actual con una conexión aparte, para no tocar la sesión en uso
+      if (objetivo.id === quien.user.id) {
+        if (typeof body.actual !== 'string' || !body.actual) return responder({ error: 'Escribe también tu contraseña actual' }, 400)
+        const prueba = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } })
+        const { error: eActual } = await prueba.auth.signInWithPassword({ email: quien.user.email!, password: body.actual })
+        if (eActual) {
+          return responder({ error: /invalid/i.test(eActual.message) ? 'Tu contraseña actual no es correcta'
+            : /rate limit|too many/i.test(eActual.message) ? 'Demasiados intentos. Espera unos minutos.' : 'No se pudo comprobar tu contraseña actual' }, 400)
+        }
+        await prueba.auth.signOut({ scope: 'local' }).catch(() => {})
+        if (body.actual === body.password) return responder({ error: 'Usa una contraseña distinta a la actual' }, 400)
+      }
       const { error } = await admin.auth.admin.updateUserById(objetivo.id, { password: body.password })
       if (error) return responder({ error: error.message }, 400)
     } else if (accion === 'desactivar' || accion === 'activar') {

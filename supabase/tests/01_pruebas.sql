@@ -99,7 +99,7 @@ do $$ begin
   assert (select nombre from public.buscar_productos('cemento argos') limit 1) like 'Cemento%';
   assert (select count(*) from public.buscar_productos('argos cemento 42')) = 1;
   assert (select count(*) from public.buscar_productos('martíllo')) = 1, 'tildes';
-  assert (select stock from public.buscar_productos('cemento', (select sucursal_id from usuarios where usuario='vende' limit 1))) = 20;
+  assert (select stock from public.buscar_productos('cemento', (select sucursal_id from usuarios where id = '00000000-0000-0000-0000-0000000000a2'))) = 20;
   raise notice 'OK 3  búsqueda: "18 cable", "argos cemento 42", "martíllo" (con tilde) encuentran el producto';
 end $$;
 
@@ -1353,5 +1353,22 @@ begin
   raise notice 'OK 39 sucursales: nombre comercial en la sesión';
 end $$;
 reset role;
+
+-- -------------------------------------------------- 40. imágenes de marca: solo https
+do $$
+declare v_neg uuid := (select id from negocios where codigo = 'ferre-a'); x text;
+begin
+  update public.negocios set logo_url = 'https://x.supabase.co/storage/v1/object/public/marcas/a/logo-1.png' where id = v_neg;
+  foreach x in array array['javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', 'http://otro.sitio/logo.png', 'https://x/a.png" onerror="alert(1)']
+  loop
+    begin
+      update public.negocios set logo_url = x where id = v_neg;
+      raise exception 'debía rechazar %', x;
+    exception when check_violation then null;
+    end;
+  end loop;
+  update public.negocios set logo_url = null where id = v_neg;
+  raise notice 'OK 40 imágenes: logo/fondo solo con direcciones https';
+end $$;
 
 select 'TODAS LAS PRUEBAS PASARON' as resultado;

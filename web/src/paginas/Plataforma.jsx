@@ -230,9 +230,10 @@ function EditarMarca({ negocio, onCerrar, onListo }) {
     try {
       const esLogo = tipo === 'logo'
       const blob = await prepararImagen(archivo, esLogo ? { maxLado: 512, tipo: 'image/png' } : { maxLado: 1920, tipo: 'image/jpeg', calidad: 0.8 })
-      const ext = archivo.type === 'image/svg+xml' ? 'svg' : esLogo ? 'png' : 'jpg'
+      // Siempre se sube la imagen redibujada (PNG o JPG), nunca el archivo original
+      const ext = esLogo ? 'png' : 'jpg'
       const ruta = `${negocio.id}/${tipo}-${Date.now()}.${ext}`
-      const { error: e } = await supabase.storage.from('marcas').upload(ruta, blob, { contentType: blob.type || archivo.type, cacheControl: '31536000' })
+      const { error: e } = await supabase.storage.from('marcas').upload(ruta, blob, { contentType: esLogo ? 'image/png' : 'image/jpeg', cacheControl: '31536000' })
       if (e) throw e
       const { data } = supabase.storage.from('marcas').getPublicUrl(ruta)
       setF((x) => ({ ...x, [esLogo ? 'logo_url' : 'fondo_url']: data.publicUrl }))
@@ -270,7 +271,7 @@ function EditarMarca({ negocio, onCerrar, onListo }) {
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Campo etiqueta="Logo" ayuda="PNG con fondo transparente, cuadrado. Se reduce a 512 px.">
+          <Campo etiqueta="Logo" ayuda="PNG con fondo transparente, cuadrado. Se reduce a 512 px; los SVG se convierten a PNG por seguridad.">
             <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(e) => subir('logo', e.target.files[0])} className="text-sm" />
           </Campo>
           <Campo etiqueta="Fondo" ayuda="Foto horizontal. Se reduce a 1920 px y se muestra difuminada.">

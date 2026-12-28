@@ -88,7 +88,7 @@ begin
   hay_storage := to_regclass('storage.buckets') is not null;
   if hay_storage then
     for r in execute $q$
-      select b.id, b.public, b.file_size_limit,
+      select b.id, b.public, b.file_size_limit, b.allowed_mime_types,
              (select count(*) from pg_policies p where p.schemaname = 'storage' and p.tablename = 'objects'
                 and p.policyname like b.id || ':%') as politicas
         from storage.buckets b where b.id in ('entregas', 'marcas') order by b.id $q$
@@ -100,6 +100,11 @@ begin
       else
         return query select 'Logos y fondos (públicos, solo el superadmin sube)'::text,
           case when r.politicas >= 3 then '✅' else '⚠️' end, 'reglas: ' || r.politicas;
+        return query select 'Logos y fondos: no aceptan SVG (podría llevar código)'::text,
+          case when r.allowed_mime_types is not null and not ('image/svg+xml' = any (r.allowed_mime_types)) then '✅' else '❌' end,
+          case when r.allowed_mime_types is not null and not ('image/svg+xml' = any (r.allowed_mime_types))
+               then 'formatos: ' || array_to_string(r.allowed_mime_types, ', ')
+               else 'acepta SVG o cualquier formato — ejecuta ACTUALIZAR_0040.sql' end;
       end if;
     end loop;
     -- La regla de borrado usa owner_id (columna actual de Supabase Storage)
@@ -108,9 +113,39 @@ begin
       'storage.objects.owner_id';
   end if;
 
+  -- 6b) Logos y fondos ya guardados: https y sin SVG
+  select count(*) into n from public.negocios
+   where (logo_url is not null and logo_url !~* '^https://') or (fondo_url is not null and fondo_url !~* '^https://')
+      or logo_url ~* '\.svg(\?|$)' or fondo_url ~* '\.svg(\?|$)';
+  return query select 'Logos y fondos guardados (https, sin SVG)'::text,
+    case when n = 0 then '✅' else '⚠️' end,
+    case when n = 0 then 'todos bien' else n || ' negocio(s): vuelve a subir su logo/fondo desde la plataforma' end;
+
+  -- 6c) 0041: sesiones, roles y datos ocultos
+  if to_regprocedure('public.yo()') is null then
+    return query select 'Revisión de seguridad 0041'::text, '❌'::text, 'falta: ejecuta ACTUALIZAR_0041.sql';
+  else
+    return query select 'Sesión cerrada deja de servir al instante'::text,
+      case when public.sesiones_comprobables() then '✅' else '⚠️' end,
+      case when public.sesiones_comprobables() then 'la base comprueba que la sesión siga abierta'
+           else 'la base no puede leer auth.sessions: un pase copiado serviría hasta vencer (1 hora)' end;
+    return query select 'Gestionar usuarios no da más poder'::text,
+      case when (select count(*) from pg_trigger where tgname in ('roles_proteger', 'rol_permisos_proteger', 'usuario_sucursales_proteger') and not tgisinternal) = 3
+            and pg_get_functiondef('public.tg_usuarios_proteger()'::regprocedure) like '%current_setting(''role''%' then '✅' else '❌' end,
+      'roles, permisos y fichas de administradores protegidos';
+    return query select 'Usuarios de entrada y costos ocultos'::text,
+      case when not has_column_privilege('authenticated', 'public.usuarios', 'usuario', 'select')
+            and not has_column_privilege('authenticated', 'public.venta_detalle', 'costo_unitario', 'select')
+            and not has_column_privilege('authenticated', 'public.movimientos', 'costo_unitario', 'select')
+            and not has_column_privilege('authenticated', 'public.historial_precios', 'costo_referencia', 'select') then '✅' else '❌' end,
+      'solo se leen con su permiso';
+  end if;
+
   -- 7) Registro público desactivado (se revisa en el panel, no por SQL)
   return query select 'Registro público de usuarios'::text, 'ℹ️'::text,
     'Revisa en Authentication → Sign In / Providers que "Allow new users to sign up" esté DESACTIVADO';
+  return query select 'Cambio de contraseña'::text, 'ℹ️'::text,
+    'Revisa en Authentication → Sign In / Providers → Email que "Require current password when changing password" esté ACTIVADO (si alguien copiara un pase, no podría cambiar la contraseña)';
 end $$;
 
 select * from pg_temp.verificar_seguridad();

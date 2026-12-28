@@ -21,7 +21,7 @@ sistema-ventas-nube/
 │   │   ├── 0006_marca.sql             logo, fondo, color y eslogan por negocio (solo superadmin)
 │   │   ├── 0007_permisos_tablas.sql   acceso a tablas para la API (proyectos nuevos de Supabase)
 │   │   └── 0008_credito_consultas.sql consultas de Cuentas Crédito, Pagos Crédito y Estado de Cuenta
-│   ├── INSTALAR_PARTE_1..5.sql ← instalación NUEVA completa (0001 a 0039) en 5 partes
+│   ├── INSTALAR_PARTE_1..5.sql ← instalación NUEVA completa (0001 a 0041) en 5 partes
 │   ├── INSTALAR_TODO.sql  ← lo mismo en un solo archivo (para psql; el SQL Editor puede rechazarlo por tamaño)
 │   ├── ACTUALIZAR_00xx.sql ← solo para una base YA instalada, una por una y en orden
 │   ├── VERIFICAR_SEGURIDAD.sql ← informe de seguridad (solo lectura) para correr en el SQL Editor
@@ -38,12 +38,13 @@ sistema-ventas-nube/
 1. Supabase → **SQL Editor** → **New query**.
 2. Abre `supabase/INSTALAR_PARTE_1.sql`, copia **todo**, pégalo y presiona **Run**. Debe terminar en *Success*.
    Repite con `INSTALAR_PARTE_2.sql`, `INSTALAR_PARTE_3.sql`, `INSTALAR_PARTE_4.sql` e `INSTALAR_PARTE_5.sql`, en ese orden (cada una en una consulta nueva).
-   - Ya incluyen todas las actualizaciones (0001 a 0039): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
+   - Ya incluyen todas las actualizaciones (0001 a 0041): **no** ejecutes los `ACTUALIZAR_00xx.sql` después.
    - Crea tablas, reglas de seguridad, funciones y el depósito de imágenes `marcas` (Storage).
    - Ejecútalo una sola vez en el proyecto vacío. Si algo falla a la mitad, no queda nada instalado a medias.
 3. **Authentication → Sign In / Providers → Email**:
    - Desactiva **"Allow new users to sign up"**.
    - Desactiva **"Confirm email"**.
+   - Activa **"Require current password when changing password"**: si alguien copiara el pase de una sesión, no podría cambiar la contraseña.
 
 ### 2. Tu usuario de plataforma (superadmin)
 1. **Authentication → Users → Add user → Create new user**: tu correo real, una contraseña segura y **Auto Confirm User** marcado.
@@ -106,10 +107,11 @@ Antes, copia `web/.env.example` como `web/.env` (ya trae la URL y la llave de tu
 | **Recibos** | Mismos formatos del sistema actual: normal (media carta) y térmica de 80 mm, ahora también para cotizaciones. Encabezado y notas al pie configurables por negocio. |
 | **Respaldo por negocio** | *Configuración → Descargar respaldo* exporta **solo** los datos de ese negocio. |
 | **Aspecto** | Igual al sistema anterior: fondo del negocio difuminado, encabezado blanco con logo, menú con colores por módulo, Panel de Control con tarjetas y las mismas pantallas de Ventas e Ingresos. El fondo, el logo, el color y el eslogan de cada negocio los cambia el superadmin. |
-| **FEL** | Campos reservados (`fel_habilitado`, `fel_config`). Por ahora se trabaja con recibos. |
+| **FEL** | Campos reservados (`fel_habilitado`, `fel_config`). Solo el superadmin los activa por negocio. Por ahora se trabaja con recibos. |
 | **Corte de caja** | *Caja*: efectivo esperado (fondo + ventas y abonos en efectivo − gastos en efectivo − devoluciones) contra el contado, con contador de billetes y monedas, diferencia, retiro y comprobante. El servidor recalcula el esperado al guardar. Permiso `caja.corte`. |
 | **Sin internet** | Instalable como aplicación (abre sin conexión). Las ventas **al contado** se guardan en el equipo y se envían solas al volver la red. Cada venta lleva un identificador único: aunque se reenvíe, nunca se duplica. Las que el servidor rechace (p. ej. sin stock) quedan para revisar. |
-| **Sesión** | Se cierra tras un tiempo sin uso (por defecto 30 min, configurable; 0 = nunca). El superadmin puede activar verificación en dos pasos (código de una app). |
+| **Sesión** | Se cierra tras un tiempo sin uso (por defecto 30 min, configurable; 0 = nunca). El superadmin puede activar verificación en dos pasos (código de una app). Al salir, cambiar la contraseña o desactivar la cuenta, la sesión deja de servir en ese momento, aunque alguien hubiera copiado su pase. Para cambiar la propia contraseña se pide la actual. La página no abre dentro de otra página. |
+| **Permisos** | La base decide, no la pantalla. Quien gestiona usuarios sin ser administrador no puede volver administrador ningún rol, cambiar el suyo, repartir permisos que no tiene ni modificar a un administrador. El usuario de entrada de los demás solo lo ve quien gestiona usuarios, y los costos solo quien tiene *Ver costos y márgenes*. |
 | **Respaldo** | El superadmin habilita la descarga por negocio (máx. 3 por hora). Además, GitHub hace cada noche un respaldo completo **cifrado** (ver `herramientas/RESPALDOS.md`). |
 | **Tablas** | Clic en el encabezado para ordenar; botón **Excel** para descargar lo que se ve; en el celular se muestran como tarjetas. El historial de ventas carga de 100 en 100 y busca en el servidor. |
 | **Atajos en Ventas** | F2 producto · F3 cliente · F4 completar · F8 vaciar carrito. |

@@ -16,7 +16,19 @@ export function ProveedorSesion({ children }) {
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setAuthSesion(data.session))
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setAuthSesion(s))
-    return () => data.subscription.unsubscribe()
+    // La base dijo que esta sesión ya no vale (alguien salió, cambió la contraseña o desactivó la cuenta): de vuelta a la entrada
+    let cerrando = false
+    const cerrada = async () => {
+      if (cerrando) return
+      cerrando = true
+      const { data: d } = await supabase.auth.getSession()
+      if (d.session?.user?.id) localStorage.removeItem(`sesion_guardada_${d.session.user.id}`)
+      sessionStorage.setItem('aviso_entrada', 'Tu sesión se cerró: se salió desde otro equipo, se cambió la contraseña o se desactivó la cuenta. Entra de nuevo.')
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+      cerrando = false
+    }
+    window.addEventListener('sesion-cerrada', cerrada)
+    return () => { data.subscription.unsubscribe(); window.removeEventListener('sesion-cerrada', cerrada) }
   }, [])
 
   const cargar = useCallback(async () => {

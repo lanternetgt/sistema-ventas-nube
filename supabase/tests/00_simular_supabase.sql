@@ -17,6 +17,8 @@ $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create or replace function auth.jwt() returns jsonb language sql stable as
 $$ select jsonb_build_object('sub', current_setting('request.jwt.claim.sub', true),
                              'aal', coalesce(nullif(current_setting('request.jwt.claim.aal', true), ''), 'aal1')) $$;
+-- Sesiones abiertas (en Supabase las maneja el servicio de autenticación; cerrar sesión o cambiar la clave las borra)
+create table if not exists auth.sessions (id uuid primary key, user_id uuid not null, created_at timestamptz not null default now());
 -- Factores de verificación en dos pasos (en Supabase los maneja el servicio de autenticación)
 create table if not exists auth.mfa_factors (
   id uuid primary key default gen_random_uuid(), user_id uuid not null, friendly_name text,
